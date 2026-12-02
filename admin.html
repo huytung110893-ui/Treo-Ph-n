@@ -68,15 +68,15 @@ async function init() {
 }
 function renderLogin(err) {
   $('#app').innerHTML = `<div class="card login"><h1>Quản lý treo phướn</h1><p class="muted">Đăng nhập tài khoản quản lý.</p>
-    <input id="em" type="email" placeholder="Email" autocomplete="username">
-    <input id="pw" type="password" placeholder="Mật khẩu" autocomplete="current-password">
+    <input id="em" type="email" placeholder="Email" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
+    <input id="pw" type="password" placeholder="Mật khẩu" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false">
     ${err ? `<div class="msg err">${esc(err)}</div>` : ''}
     <button id="go" style="width:100%;margin-top:8px">Đăng nhập</button></div>`;
   const go = async () => {
     const { error } = await sb.auth.signInWithPassword({ email: $('#em').value.trim(), password: $('#pw').value });
     error ? renderLogin('Email hoặc mật khẩu không đúng.') : start();
   };
-  $('#go').onclick = go; $('#pw').onkeydown = e => e.key === 'Enter' && go();
+  $('#go').onclick = go; $('#pw').onkeydown = e => { if (e.key === 'Enter') go(); };
 }
 async function start() { await loadAll(); render(); }
 
