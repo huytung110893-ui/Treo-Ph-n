@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quản lý treo phướn</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--bg:#f4f6f5;--card:#fff;--fg:#17211d;--muted:#5d6b65;--line:#dfe6e2;--brand:#0f6b4f;--brand-d:#0a4f3a;--bad:#b42318;--blue:#1d4ed8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:0}h2{font-size:17px;margin:0 0 10px}
+.muted{color:var(--muted);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.spread{justify-content:space-between}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+.tab{background:#e8efec;color:var(--brand-d);border:0;border-radius:8px;padding:9px 14px;font:inherit;font-weight:600;cursor:pointer}
+.tab.on{background:var(--brand);color:#fff}
+button,.btn{font:inherit;font-weight:600;border:0;border-radius:8px;padding:8px 14px;background:var(--brand);color:#fff;cursor:pointer;text-decoration:none;display:inline-block}
+button.ghost{background:#e8efec;color:var(--brand-d)}button.bad{background:var(--bad)}button:disabled{opacity:.5;cursor:not-allowed}
+input,select,textarea{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--fg)}
+textarea{width:100%;min-height:110px;font-family:ui-monospace,Consolas,monospace;font-size:13px}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:640px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.chip{font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px;white-space:nowrap}
+.s-pending{background:#eef1ef;color:#44514b}.s-submitted{background:#dbeafe;color:#1e40af}
+.s-approved{background:#d1f0e2;color:#0a5a3f}.s-rejected{background:#fde2e0;color:#9b1c13}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.stat b{display:block;font-size:26px;font-variant-numeric:tabular-nums}
+.bar{height:10px;border-radius:99px;background:#dfe6e2;overflow:hidden}.bar>i{display:block;height:100%;background:var(--brand)}
+#map{height:440px;border-radius:10px;border:1px solid var(--line)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.sub img{width:100%;border-radius:8px;display:block;background:#e8efec;min-height:120px;object-fit:cover}
+.lbl{font-size:11px;font-weight:700;padding:0 4px;background:rgba(255,255,255,.9);border:0;box-shadow:none;color:#17211d}
+.leaflet-tooltip.lbl:before{display:none}
+.flag{color:var(--bad);font-weight:700}.okc{color:var(--brand);font-weight:700}
+.msg{padding:9px 12px;border-radius:8px;margin:8px 0;font-size:14px}
+.msg.err{background:#fde2e0;color:#7a130c}.msg.ok{background:#d1f0e2;color:#0a4f3a}.msg.warn{background:#fdf0d5;color:#7a4a05}
+.login{max-width:380px;margin:12vh auto}.login input{width:100%;margin:6px 0}
+code{background:#eef1ef;padding:1px 6px;border-radius:5px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="config.js"></script>
+<script>
+const cfg = window.APP_CONFIG || {};
+const sb = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const STATUS = {pending:['Chưa treo','s-pending','#8a9690'], submitted:['Chờ duyệt','s-submitted','#2563eb'], approved:['Đã duyệt','s-approved','#0f6b4f'], rejected:['Cần treo lại','s-rejected','#b42318']};
+const S = { workers: [], points: [], subs: [], radius: 50, tab: 'overview', filter: 'pending', flash: null };
+let map = null;
+
+/* ---------- Đăng nhập ---------- */
+async function init() {
+  if (!cfg.SUPABASE_URL || cfg.SUPABASE_URL.includes('YOUR-PROJECT')) {
+    $('#app').innerHTML = '<div class="msg err">Chưa cấu hình config.js.</div>'; return;
+  }
+  const { data } = await sb.auth.getSession();
+  data.session ? start() : renderLogin();
+}
+function renderLogin(err) {
+  $('#app').innerHTML = `<div class="card login"><h1>Quản lý treo phướn</h1><p class="muted">Đăng nhập tài khoản quản lý.</p>
+    <input id="em" type="email" placeholder="Email" autocomplete="username">
+    <input id="pw" type="password" placeholder="Mật khẩu" autocomplete="current-password">
+    ${err ? `<div class="msg err">${esc(err)}</div>` : ''}
+    <button id="go" style="width:100%;margin-top:8px">Đăng nhập</button></div>`;
+  const go = async () => {
+    const { error } = await sb.auth.signInWithPassword({ email: $('#em').value.trim(), password: $('#pw').value });
+    error ? renderLogin('Email hoặc mật khẩu không đúng.') : start();
+  };
+  $('#go').onclick = go; $('#pw').onkeydown = e => e.key === 'Enter' && go();
+}
+async function start() { await loadAll(); render(); }
+
+async function loadAll() {
+  const [w, p, s, st] = await Promise.all([
+    sb.from('workers').select('*').order('name'),
+    sb.from('points').select('*').order('id'),
+    sb.from('submissions').select('*').order('taken_at', { ascending: false }),
+    sb.from('settings').select('*')
+  ]);
+  const bad = [w, p, s, st].find(r => r.error);
+  if (bad) { S.flash = { t: 'err', m: 'Lỗi tải dữ liệu: ' + bad.error.message }; return; }
+  S.workers = w.data; S.points = p.data; S.subs = s.data;
+  const r = st.data.find(x => x.key === 'radius_m'); S.radius = r ? Number(r.value) : 50;
+}
+
+/* ---------- Khung chính ---------- */
+const TABS = [['overview', 'Tổng quan'], ['map', 'Bản đồ'], ['review', 'Duyệt ảnh'], ['points', 'Điểm treo'], ['workers', 'Nhân viên'], ['settings', 'Cài đặt']];
+function render() {
+  if (map) { map.remove(); map = null; }
+  const pendingReview = S.subs.filter(x => x.review === 'pending').length;
+  $('#app').innerHTML = `
+    <div class="row spread"><h1>Quản lý treo phướn</h1>
+      <div class="row"><button class="ghost" id="refresh">Tải lại</button><button class="ghost" id="out">Đăng xuất</button></div></div>
+    <div class="tabs">${TABS.map(([k, l]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-tab="${k}">${l}${k === 'review' && pendingReview ? ` (${pendingReview})` : ''}</button>`).join('')}</div>
+    ${S.flash ? `<div class="msg ${S.flash.t}">${esc(S.flash.m)}</div>` : ''}
+    <div id="content"></div>`;
+  S.flash = null;
+  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; render(); });
+  $('#refresh').onclick = async () => { await loadAll(); render(); };
+  $('#out').onclick = async () => { await sb.auth.signOut(); renderLogin(); };
+  ({ overview: tabOverview, map: tabMap, review: tabReview, points: tabPoints, workers: tabWorkers, settings: tabSettings })[S.tab]();
+}
+const flash = (t, m) => { S.flash = { t, m }; };
+const workerName = id => (S.workers.find(w => w.id === id) || {}).name || '—';
+const chip = st => { const [l, c] = STATUS[st] || STATUS.pending; return `<span class="chip ${c}">${l}</span>`; };
+const latestSub = pid => S.subs.find(x => x.point_id === pid);
+
+/* ---------- Tổng quan ---------- */
+function tabOverview() {
+  const c = { pending: 0, submitted: 0, approved: 0, rejected: 0 };
+  S.points.forEach(p => c[p.status]++);
+  const total = S.points.length, done = c.approved;
+  const unassigned = S.points.filter(p => !p.worker_id).length;
+  const outRange = S.subs.filter(s => s.review === 'pending' && s.in_range === false).length;
+  $('#content').innerHTML = `
+    <div class="stats">
+      <div class="stat">Tổng điểm<b>${total}</b></div>
+      <div class="stat">Đã duyệt<b style="color:var(--brand)">${c.approved}</b></div>
+      <div class="stat">Chờ duyệt<b style="color:#1e40af">${c.submitted}</b></div>
+      <div class="stat">Chưa treo<b>${c.pending}</b></div>
+      <div class="stat">Cần treo lại<b style="color:var(--bad)">${c.rejected}</b></div>
+    </div>
+    <div class="card"><div class="row spread"><b>Tiến độ hoàn thành</b><span>${total ? Math.round(done / total * 100) : 0}%</span></div>
+      <div class="bar" style="margin-top:6px"><i style="width:${total ? done / total * 100 : 0}%"></i></div>
+      ${unassigned ? `<div class="msg warn">Còn ${unassigned} điểm chưa giao cho ai (tab Điểm treo).</div>` : ''}
+      ${outRange ? `<div class="msg err">${outRange} ảnh chờ duyệt có vị trí ngoài bán kính ${S.radius} m.</div>` : ''}</div>
+    <div class="card"><h2>Bản đồ</h2><div id="map"></div>
+      <div class="row muted" style="margin-top:6px">${Object.entries(STATUS).map(([k, v]) => `<span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${v[2]}"></span> ${v[0]}</span>`).join('')}</div></div>
+    <div class="card"><h2>Theo nhân viên</h2><div class="tablewrap"><table>
+      <tr><th>Nhân viên</th><th>Được giao</th><th>Đã gửi</th><th>Đã duyệt</th><th>Cần treo lại</th></tr>
+      ${S.workers.map(w => { const ps = S.points.filter(p => p.worker_id === w.id);
+        return `<tr><td>${esc(w.name)}</td><td>${ps.length}</td><td>${ps.filter(p => p.status !== 'pending').length}</td><td>${ps.filter(p => p.status === 'approved').length}</td><td>${ps.filter(p => p.status === 'rejected').length}</td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">Chưa có nhân viên.</td></tr>'}
+    </table></div></div>`;
+  map = L.map('map');
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+  const pts = S.points.filter(p => p.lat != null);
+  pts.forEach(p => L.circleMarker([p.lat, p.lng], { radius: 8, color: '#fff', weight: 1.5, fillColor: STATUS[p.status][2], fillOpacity: .95 })
+    .bindPopup(`<b>${esc(p.id)}</b> ${esc(p.name)}<br>${STATUS[p.status][0]} · ${esc(workerName(p.worker_id))}`).addTo(map));
+  pts.length ? map.fitBounds(pts.map(p => [p.lat, p.lng]), { padding: [30, 30] }) : map.setView([10.78, 106.7], 11);
+}
+
+/* ---------- Bản đồ các điểm ---------- */
+const WCOL = ['#2563eb', '#dc2626', '#16a34a', '#9333ea', '#ea580c', '#0891b2', '#be185d', '#65a30d', '#4f46e5', '#a16207'];
+function baseMap(el) {
+  const m = L.map(el);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
+  return m;
+}
+function tabMap() {
+  $('#content').innerHTML = `<div class="card">
+    <div class="row">
+      <label>Tô màu theo <select id="mby"><option value="status">Trạng thái</option><option value="worker">Nhân viên</option></select></label>
+      <label>Shop <select id="mshop"><option value="">Tất cả</option>${[...new Set(S.points.map(p => p.shop).filter(Boolean))].map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></label>
+      <label>Nhân viên <select id="mw"><option value="">Tất cả</option><option value="none">Chưa giao</option>${S.workers.map(w => `<option value="${w.id}">${esc(w.name)}</option>`).join('')}</select></label>
+      <label>Trạng thái <select id="ms"><option value="">Tất cả</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></label>
+      <label><input type="checkbox" id="mr"> Vòng bán kính ${S.radius} m</label>
+      <span class="muted" id="mcount"></span></div>
+    <div id="map" style="height:72vh;min-height:420px;margin-top:10px"></div>
+    <div class="row muted" id="mleg" style="margin-top:6px"></div></div>`;
+  map = baseMap('map');
+  const layer = L.layerGroup().addTo(map);
+  let fitted = false;
+  const dot = c => `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${c}"></span>`;
+  const draw = () => {
+    layer.clearLayers();
+    const by = $('#mby').value, fw = $('#mw').value, fs = $('#ms').value, fsh = $('#mshop').value, rad = $('#mr').checked;
+    const colorOf = p => by === 'status' ? STATUS[p.status][2] : (p.worker_id ? WCOL[S.workers.findIndex(w => w.id === p.worker_id) % WCOL.length] : '#8a9690');
+    const pts = S.points.filter(p => (!fw || (fw === 'none' ? !p.worker_id : p.worker_id === fw)) && (!fs || p.status === fs) && (!fsh || p.shop === fsh));
+    pts.forEach(p => {
+      const col = colorOf(p);
+      L.circleMarker([p.lat, p.lng], { radius: 9, color: '#fff', weight: 2, fillColor: col, fillOpacity: .95 })
+        .bindTooltip(p.id, { permanent: true, direction: 'right', offset: [8, 0], className: 'lbl' })
+        .bindPopup(`<b>${esc(p.id)} · ${esc(p.name)}</b><br>${esc(p.address || '')}<br>${STATUS[p.status][0]} · ${esc(workerName(p.worker_id))}<br>
+          <a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">Mở Google Maps</a>`).addTo(layer);
+      if (rad) L.circle([p.lat, p.lng], { radius: S.radius, color: col, weight: 1, fillOpacity: .08, interactive: false }).addTo(layer);
+    });
+    $('#mcount').textContent = `${pts.length}/${S.points.length} điểm`;
+    $('#mleg').innerHTML = by === 'status'
+      ? Object.values(STATUS).map(v => `<span>${dot(v[2])} ${v[0]}</span>`).join(' ')
+      : S.workers.map((w, i) => `<span>${dot(WCOL[i % WCOL.length])} ${esc(w.name)}</span>`).join(' ') + `<span>${dot('#8a9690')} Chưa giao</span>`;
+    if (!fitted) { fitted = true; pts.length ? map.fitBounds(pts.map(p => [p.lat, p.lng]), { padding: [30, 30] }) : map.setView([10.78, 106.7], 11); }
+  };
+  ['mby', 'mshop', 'mw', 'ms', 'mr'].forEach(id => $('#' + id).onchange = draw);
+  draw();
+}
+
+/* ---------- Duyệt ảnh ---------- */
+async function tabReview() {
+  const list = S.subs.filter(s => S.filter === 'all' || s.review === S.filter);
+  $('#content').innerHTML = `<div class="row" style="margin-bottom:8px"><label>Hiển thị
+    <select id="flt">${[['pending', 'Chờ duyệt'], ['rejected', 'Đã từ chối'], ['approved', 'Đã duyệt'], ['all', 'Tất cả']].map(([k, l]) => `<option value="${k}" ${S.filter === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <span class="muted">${list.length} ảnh</span></div><div class="grid" id="subs">${list.length ? '' : '<div class="muted">Không có ảnh nào.</div>'}</div>`;
+  $('#flt').onchange = e => { S.filter = e.target.value; render(); };
+  if (!list.length) return;
+  const shown = list.slice(0, 60);
+  const urls = await sb.storage.from('photos').createSignedUrls(shown.map(s => s.photo_path), 3600);
+  const urlMap = {}; (urls.data || []).forEach(u => urlMap[u.path] = u.signedUrl);
+  $('#subs').innerHTML = shown.map(s => {
+    const p = S.points.find(x => x.id === s.point_id) || {};
+    const d = s.distance_m == null ? '—' : Math.round(s.distance_m) + ' m';
+    return `<div class="card sub" data-sub="${s.id}" style="margin:0">
+      ${urlMap[s.photo_path] ? `<a href="${esc(urlMap[s.photo_path])}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(urlMap[s.photo_path])}" alt=""></a>` : '<div class="muted">Không tải được ảnh</div>'}
+      <div class="row spread" style="margin-top:8px"><b>${esc(s.point_id)} · ${esc(p.name || '')}</b>${chip(s.review === 'pending' ? 'submitted' : s.review)}</div>
+      <div class="muted">${esc(workerName(s.worker_id))} · ${new Date(s.taken_at).toLocaleString('vi-VN')}</div>
+      <div>Cách điểm Maps: <span class="${s.in_range ? 'okc' : 'flag'}">${d}</span> · GPS ±${s.accuracy_m == null ? '?' : Math.round(s.accuracy_m)} m</div>
+      <div class="muted"><a href="https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lng}" target="_blank" rel="noopener">Vị trí chụp</a> ·
+        <a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">Điểm yêu cầu</a></div>
+      ${s.review_note ? `<div class="msg err">${esc(s.review_note)}</div>` : ''}
+      ${s.review === 'pending' ? `<div class="row" style="margin-top:8px"><button data-ok="${s.id}">Duyệt</button>
+        <input placeholder="Lý do từ chối" data-note="${s.id}" style="flex:1;min-width:110px"><button class="bad" data-no="${s.id}">Từ chối</button></div>` : ''}
+    </div>`;
+  }).join('');
+  document.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => review(b.dataset.ok, 'approved'));
+  document.querySelectorAll('[data-no]').forEach(b => b.onclick = () => {
+    const note = document.querySelector(`[data-note="${b.dataset.no}"]`).value.trim();
+    if (!note) { document.querySelector(`[data-note="${b.dataset.no}"]`).focus(); document.querySelector(`[data-note="${b.dataset.no}"]`).placeholder = 'Nhập lý do trước'; return; }
+    review(b.dataset.no, 'rejected', note);
+  });
+}
+async function review(id, result, note) {
+  const s = S.subs.find(x => x.id === id);
+  const r1 = await sb.from('submissions').update({ review: result, review_note: note || null }).eq('id', id);
+  const r2 = await sb.from('points').update({ status: result }).eq('id', s.point_id);
+  if (r1.error || r2.error) flash('err', 'Lưu thất bại: ' + (r1.error || r2.error).message); else flash('ok', `${s.point_id}: ${result === 'approved' ? 'đã duyệt' : 'đã từ chối'}.`);
+  await loadAll(); render();
+}
+
+/* ---------- Điểm treo ---------- */
+const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+const ALIAS = { id: ['id', 'ma', 'ma_diem', 'code'], name: ['name', 'ten', 'ten_nha_thuoc', 'nha_thuoc'], address: ['address', 'dia_chi', 'diachi'],
+  link: ['link', 'link_maps', 'maps', 'google_maps', 'url'], lat: ['lat', 'latitude', 'vi_do'], lng: ['lng', 'long', 'lon', 'longitude', 'kinh_do'], note: ['note', 'ghi_chu', 'vi_tri_treo', 'vi_tri'], shop: ['shop', 'cua_hang', 'dot', 'chien_dich'] };
+const hav = (a, b) => { const R = 6371000, r = x => x * Math.PI / 180;
+  const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h))); };
+const nextPointNum = () => S.points.reduce((m, p) => { const x = /^P(\d+)$/.exec(p.id); return x ? Math.max(m, +x[1]) : m; }, 0) + 1;
+function parseCSV(text) {
+  const first = text.split(/\r?\n/)[0] || '';
+  const delim = [',', ';', '\t'].map(d => [d, first.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === delim) { row.push(cur); cur = ''; }
+    else if (ch === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; }
+    else if (ch !== '\r') cur += ch;
+  }
+  if (cur || row.length) { row.push(cur); rows.push(row); }
+  return rows.filter(r => r.some(x => x.trim()));
+}
+function coordsFromLink(u) {
+  if (!u) return null;
+  const pats = [/@(-?\d+\.\d+),(-?\d+\.\d+)/, /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/, /[?&](?:q|query|ll|destination|center)=(-?\d+\.\d+)(?:,|%2C)(-?\d+\.\d+)/];
+  for (const p of pats) { const m = u.match(p); if (m) return [parseFloat(m[1]), parseFloat(m[2])]; }
+  return null;
+}
+function importPoints(text, defaultShop) {
+  // Chỉ dán danh sách link (mỗi dòng một link, không có tiêu đề): tự thêm cột link_maps
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  if (lines.length && lines.every(l => /^https?:\/\//i.test(l))) text = 'link_maps\n' + lines.map(l => '"' + l.replace(/"/g, '""') + '"').join('\n');
+  const rows = parseCSV(text);
+  if (rows.length < 2) return { error: 'Cần dòng tiêu đề và ít nhất 1 dòng dữ liệu, hoặc chỉ dán danh sách link mỗi dòng một link.' };
+  const head = rows[0].map(norm), col = {};
+  for (const k in ALIAS) col[k] = head.findIndex(h => ALIAS[k].includes(h));
+  if (col.link < 0 && (col.lat < 0 || col.lng < 0)) return { error: 'Cần cột link_maps hoặc cột lat và lng.' };
+  const ok = [], bad = [], start = nextPointNum();
+  rows.slice(1).forEach((r, i) => {
+    const g = k => col[k] >= 0 ? (r[col[k]] || '').trim() : '';
+    let lat = parseFloat(g('lat')), lng = parseFloat(g('lng'));
+    if (isNaN(lat) || isNaN(lng)) { const c = coordsFromLink(g('link')); if (c) [lat, lng] = c; }
+    const id = g('id') || 'P' + String(start + i).padStart(3, '0');
+    if (isNaN(lat) || isNaN(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) { bad.push(`${id} (${g('name')})`); return; }
+    ok.push({ id, name: g('name') || id, address: g('address') || null, maps_link: g('link') || null, lat, lng, note: g('note') || null, shop: g('shop') || defaultShop || null });
+  });
+  return { ok, bad };
+}
+// Tách danh sách vừa đọc thành điểm mới và điểm trùng (trùng mã, hoặc cùng vị trí trong ngưỡng mét),
+// so với cả các điểm đã có (mọi shop) và các điểm trong chính danh sách vừa dán.
+function analyze(text) {
+  const r = importPoints(text, $('#shop').value.trim());
+  if (r.error) return r;
+  const thr = Math.max(0, Number($('#dup').value) || 0);
+  const fresh = [], dupes = [], seen = S.points.slice();
+  r.ok.forEach(p => {
+    const sameId = seen.find(x => x.id === p.id);
+    if (sameId) { dupes.push({ p, kind: 'id', why: `trùng mã với ${sameId.id}${sameId.shop ? ' (' + sameId.shop + ')' : ''}` }); return; }
+    let near = null, nd = Infinity;
+    seen.forEach(x => { const d = hav(x, p); if (d < nd) { nd = d; near = x; } });
+    if (near && nd <= thr) {
+      const inBatch = !S.points.includes(near);
+      dupes.push({ p, kind: 'near', why: `cách ${Math.round(nd)} m điểm ${near.id}${near.shop ? ' (' + near.shop + ')' : ''}${inBatch ? ' trong danh sách vừa dán' : ' đã có'}` });
+      return;
+    }
+    fresh.push(p); seen.push(p);
+  });
+  return { ...r, fresh, dupes };
+}
+function tabPoints() {
+  $('#content').innerHTML = `
+    <div class="card"><h2>Nhập danh sách điểm</h2>
+      <p class="muted">Dán dữ liệu hoặc chọn file CSV. Cột: <code>ma, ten, dia_chi, link_maps, lat, lng, ghi_chu</code>. Có thể bỏ lat và lng nếu link_maps là link đầy đủ chứa tọa độ. Link rút gọn (maps.app.goo.gl) cần mở ra lấy link đầy đủ, hoặc điền lat, lng.</p>
+      <div class="row" style="margin-bottom:8px">
+        <label>Shop / đợt khai trương <input id="shop" placeholder="Ví dụ: Shop Quận 7" style="width:210px"></label>
+        <label>Coi là trùng nếu cách nhau ≤ <input id="dup" type="number" min="0" max="500" value="20" style="width:70px"> m</label>
+        <label><input type="checkbox" id="allowdup"> Vẫn nhập điểm trùng vị trí</label></div>
+      <textarea id="csv" placeholder="ma,ten,dia_chi,link_maps,lat,lng,ghi_chu"></textarea>
+      <div class="row" style="margin-top:8px"><input type="file" id="file" accept=".csv,.txt,text/csv">
+        <button class="ghost" id="pv">Xem trước trên bản đồ</button>
+        <button id="imp">Nhập vào hệ thống</button><button class="ghost" id="tpl">Tải file mẫu</button></div><div id="impmsg"></div><div id="pvbox"></div></div>
+    <div class="card"><div class="row spread"><h2>Danh sách ${S.points.length} điểm</h2>
+      <div class="row"><button class="ghost" id="split">Chia đều điểm chưa giao</button><button class="ghost" id="exp">Xuất CSV</button></div></div>
+      <div class="tablewrap"><table><tr><th>Mã</th><th>Shop</th><th>Nhà thuốc</th><th>Giao cho</th><th>Trạng thái</th><th>Khoảng cách</th><th></th></tr>
+      ${S.points.map(p => { const s = latestSub(p.id);
+        return `<tr><td>${esc(p.id)}</td><td>${esc(p.shop || '—')}</td><td>${esc(p.name)}<div class="muted">${esc(p.address || '')}</div></td>
+        <td><select data-asg="${esc(p.id)}"><option value="">— chưa giao —</option>${S.workers.map(w => `<option value="${w.id}" ${p.worker_id === w.id ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></td>
+        <td>${chip(p.status)}</td><td>${s && s.distance_m != null ? Math.round(s.distance_m) + ' m' : '—'}</td>
+        <td><a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">Maps</a></td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">Chưa có điểm nào. Nhập danh sách ở trên.</td></tr>'}
+      </table></div></div>`;
+  $('#file').onchange = async e => { const f = e.target.files[0]; if (f) $('#csv').value = await f.text(); };
+  $('#pv').onclick = () => {
+    const r = analyze($('#csv').value), box = $('#impmsg');
+    if (r.error) { box.innerHTML = `<div class="msg err">${esc(r.error)}</div>`; $('#pvbox').innerHTML = ''; return; }
+    box.innerHTML = `<div class="msg ok">${r.fresh.length} điểm mới (xanh dương).</div>` +
+      (r.dupes.length ? `<div class="msg warn">${r.dupes.length} điểm trùng (đỏ), mặc định sẽ không nhập:<br>${r.dupes.map(d => esc(d.p.id + ' ' + d.p.name + ': ' + d.why)).join('<br>')}</div>` : '') +
+      (r.bad.length ? `<div class="msg err">Thiếu tọa độ ${r.bad.length} điểm (cần link đầy đủ hoặc điền lat, lng): ${esc(r.bad.join(', '))}</div>` : '');
+    if (map) { map.remove(); map = null; }
+    $('#pvbox').innerHTML = '<div id="map" style="height:440px;margin-top:8px"></div>';
+    const all = [...S.points, ...r.fresh, ...r.dupes.map(d => d.p)];
+    if (!all.length) return;
+    map = baseMap('map');
+    S.points.forEach(p => L.circleMarker([p.lat, p.lng], { radius: 6, color: '#fff', weight: 1, fillColor: '#8a9690', fillOpacity: .9 })
+      .bindTooltip(p.id, { className: 'lbl' }).bindPopup(`Đã có: <b>${esc(p.id)}</b> ${esc(p.name)}${p.shop ? ' · ' + esc(p.shop) : ''}`).addTo(map));
+    const mk = (p, col, tag) => L.circleMarker([p.lat, p.lng], { radius: 9, color: '#fff', weight: 2, fillColor: col, fillOpacity: .95 })
+      .bindTooltip(p.id, { permanent: true, direction: 'right', offset: [8, 0], className: 'lbl' })
+      .bindPopup(`${tag}: <b>${esc(p.id)} · ${esc(p.name)}</b><br>${esc(p.address || '')}`).addTo(map);
+    r.fresh.forEach(p => mk(p, '#2563eb', 'Mới'));
+    r.dupes.forEach(d => mk(d.p, '#dc2626', 'Trùng'));
+    map.fitBounds(all.map(p => [p.lat, p.lng]), { padding: [30, 30] });
+  };
+  $('#tpl').onclick = () => download('mau-diem-treo.csv', '﻿ma,ten,dia_chi,link_maps,lat,lng,ghi_chu\nP001,Nhà thuốc A,"12 Lê Lợi, Q1","https://www.google.com/maps/@10.77,106.70,17z",,,Treo cột điện trước nhà\nP002,Nhà thuốc B,"45 Hai Bà Trưng",,10.7801,106.6955,Mặt tiền\n');
+  $('#imp').onclick = async () => {
+    const r = analyze($('#csv').value);
+    const box = $('#impmsg');
+    if (r.error) { box.innerHTML = `<div class="msg err">${esc(r.error)}</div>`; return; }
+    // Điểm trùng mã luôn bị bỏ (tránh ghi đè điểm cũ). Điểm trùng vị trí chỉ nhập khi bạn tích cho phép.
+    const extra = $('#allowdup').checked ? r.dupes.filter(d => d.kind === 'near').map(d => d.p) : [];
+    const rows = [...r.fresh, ...extra];
+    if (!rows.length) { box.innerHTML = `<div class="msg err">Không có điểm mới để nhập. ${r.dupes.length} điểm trùng, ${r.bad.length} điểm thiếu tọa độ. Bấm Xem trước để xem chi tiết.</div>`; return; }
+    const { error } = await sb.from('points').insert(rows);
+    if (error) { box.innerHTML = `<div class="msg err">${esc(error.message)}${/shop/.test(error.message) ? ' (cần chạy file nang-cap-shop.sql trong Supabase)' : ''}</div>`; return; }
+    const skipped = r.dupes.length - extra.length;
+    flash(r.bad.length || skipped ? 'warn' : 'ok', `Đã nhập ${rows.length} điểm.` + (skipped ? ` Bỏ qua ${skipped} điểm trùng.` : '') + (r.bad.length ? ` Bỏ qua ${r.bad.length} điểm thiếu tọa độ: ${r.bad.join(', ')}` : ''));
+    await loadAll(); render();
+  };
+  document.querySelectorAll('[data-asg]').forEach(sel => sel.onchange = async () => {
+    const { error } = await sb.from('points').update({ worker_id: sel.value || null }).eq('id', sel.dataset.asg);
+    if (error) alert(error.message); else { const p = S.points.find(x => x.id === sel.dataset.asg); p.worker_id = sel.value || null; }
+  });
+  $('#split').onclick = async () => {
+    if (!S.workers.length) { flash('err', 'Hãy thêm nhân viên trước.'); return render(); }
+    const free = S.points.filter(p => !p.worker_id);
+    if (!free.length) { flash('warn', 'Không còn điểm chưa giao.'); return render(); }
+    // Sắp theo vĩ độ rồi chia thành các khối liên tiếp để mỗi người đi một khu gần nhau
+    free.sort((a, b) => a.lat - b.lat);
+    const n = S.workers.length, per = Math.ceil(free.length / n);
+    for (let i = 0; i < n; i++) {
+      const ids = free.slice(i * per, (i + 1) * per).map(p => p.id);
+      if (ids.length) await sb.from('points').update({ worker_id: S.workers[i].id }).in('id', ids);
+    }
+    flash('ok', `Đã chia ${free.length} điểm cho ${n} nhân viên theo từng khu.`); await loadAll(); render();
+  };
+  $('#exp').onclick = exportCSV;
+}
+function download(name, text) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' })); a.download = name; a.click();
+}
+function exportCSV() {
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const rows = [['ma', 'ten', 'dia_chi', 'nhan_vien', 'trang_thai', 'gio_chup', 'khoang_cach_m', 'gps_sai_so_m', 'trong_ban_kinh', 'duong_dan_anh']];
+  S.points.forEach(p => { const s = latestSub(p.id);
+    rows.push([p.id, p.name, p.address, workerName(p.worker_id), STATUS[p.status][0], s ? new Date(s.taken_at).toLocaleString('vi-VN') : '', s && s.distance_m != null ? Math.round(s.distance_m) : '', s && s.accuracy_m != null ? Math.round(s.accuracy_m) : '', s ? (s.in_range ? 'Có' : 'Không') : '', s ? s.photo_path : '']); });
+  download('bao-cao-treo-phuon.csv', '﻿' + rows.map(r => r.map(q).join(',')).join('\n'));
+}
+
+/* ---------- Nhân viên ---------- */
+const CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => CHARS[b % CHARS.length]).join('');
+function tabWorkers() {
+  const base = location.href.replace(/admin\.html.*$/, '');
+  $('#content').innerHTML = `
+    <div class="card"><h2>Thêm nhân viên treo</h2><div class="row">
+      <input id="wn" placeholder="Họ tên"><input id="wp" placeholder="Số điện thoại (không bắt buộc)"><button id="add">Thêm và tạo mã</button></div></div>
+    <div class="card"><h2>Nhân viên</h2><p class="muted">Gửi cho mỗi người link <code>${esc(base)}</code> và mã đăng nhập của họ.</p>
+      <div class="tablewrap"><table><tr><th>Tên</th><th>SĐT</th><th>Mã đăng nhập</th><th>Số điểm</th><th></th></tr>
+      ${S.workers.map(w => `<tr><td>${esc(w.name)}</td><td>${esc(w.phone || '')}</td><td><code>${esc(w.code)}</code></td>
+        <td>${S.points.filter(p => p.worker_id === w.id).length}</td><td><button class="ghost" data-del="${w.id}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Chưa có nhân viên.</td></tr>'}
+      </table></div></div>`;
+  $('#add').onclick = async () => {
+    const name = $('#wn').value.trim(); if (!name) return;
+    const { error } = await sb.from('workers').insert({ name, phone: $('#wp').value.trim() || null, code: newCode() });
+    flash(error ? 'err' : 'ok', error ? error.message : `Đã thêm ${name}.`); await loadAll(); render();
+  };
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Bấm lần nữa để xóa'; return; }
+    const { error } = await sb.from('workers').delete().eq('id', b.dataset.del);
+    flash(error ? 'err' : 'ok', error ? error.message : 'Đã xóa. Các điểm của người này chuyển về chưa giao.'); await loadAll(); render();
+  });
+}
+
+/* ---------- Cài đặt ---------- */
+function tabSettings() {
+  $('#content').innerHTML = `<div class="card"><h2>Bán kính hợp lệ</h2>
+    <p class="muted">Người treo chỉ chụp được khi cách điểm Maps không quá số mét này. GPS điện thoại thường lệch 5 đến 20 m, nên nên để 30 đến 50 m.</p>
+    <div class="row"><input id="rad" type="number" min="10" max="500" value="${S.radius}" style="width:100px"> mét <button id="sv">Lưu</button></div></div>`;
+  $('#sv').onclick = async () => {
+    const v = Math.round(Number($('#rad').value));
+    if (!(v >= 10 && v <= 500)) { flash('err', 'Nhập số từ 10 đến 500.'); return render(); }
+    const { error } = await sb.from('settings').upsert({ key: 'radius_m', value: String(v) });
+    flash(error ? 'err' : 'ok', error ? error.message : `Đã đặt bán kính ${v} m.`); await loadAll(); render();
+  };
+}
+
+init();
+</script>
+</body>
+</html>
