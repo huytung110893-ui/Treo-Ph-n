@@ -117,6 +117,23 @@ async function login(c) {
   try { localStorage.setItem('pw_code', c); } catch (e) {}
   startGps();
   renderList();
+  startPolling();
+}
+// Tự cập nhật trạng thái (đã duyệt / cần treo lại) mỗi 8 giây khi đang xem danh sách, và ngay khi mở lại app
+let pollTimer = null;
+const pollSig = d => d.points.map(p => p.id + p.status + (p.review_note || '')).join('|');
+async function pollStatus() {
+  if (view !== 'list' || !code || document.hidden) return;
+  const { data: d, error } = await sb.rpc('worker_login', { p_code: code });
+  if (error || !d || view !== 'list') return;
+  const changed = pollSig(d) !== pollSig(data);
+  data = d;
+  if (changed) { const y = window.scrollY; renderList(); window.scrollTo(0, y); }
+}
+function startPolling() {
+  if (pollTimer) return;
+  pollTimer = setInterval(pollStatus, 8000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pollStatus(); });
 }
 
 /* ---------- Danh sách điểm ---------- */
@@ -230,7 +247,7 @@ async function onPhoto(ev) {
   if (d > data.radius_m) { $('#smsg').innerHTML = `<div class="alert err">Bạn đang cách điểm ${fmtDist(d)}, ngoài bán kính ${data.radius_m} m.</div>`; return; }
   try {
     const img = await loadImage(file);
-    const s = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const s = Math.min(1, 1100 / Math.max(img.width, img.height));
     const w = Math.round(img.width * s), h = Math.round(img.height * s);
     const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
     const c = cv.getContext('2d'); c.drawImage(img, 0, 0, w, h);
@@ -245,7 +262,7 @@ async function onPhoto(ev) {
     c.fillStyle = 'rgba(0,0,0,.6)'; c.fillRect(0, h - bh, w, bh);
     c.fillStyle = '#fff'; c.font = `600 ${fs}px system-ui,sans-serif`; c.textBaseline = 'top';
     lines.forEach((t, i) => c.fillText(t, pad, h - bh + pad + i * fs * 1.3, w - pad * 2));
-    const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.78));
+    const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.72));
     shot = { blob, snap, url: URL.createObjectURL(blob) };
     $('#previewbox').innerHTML = `<img class="preview" src="${shot.url}" alt="Ảnh đã chụp">`;
     $('#send').style.display = 'block'; $('#send').disabled = false;

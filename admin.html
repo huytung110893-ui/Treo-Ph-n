@@ -92,9 +92,12 @@ function renderLogin(err) {
 let refreshTimer = null;
 async function start() {
   await loadAll(); render(); S.authed = true;
-  if (!refreshTimer) refreshTimer = setInterval(autoRefresh, 20000);
+  if (!refreshTimer) {
+    refreshTimer = setInterval(autoRefresh, 10000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) autoRefresh(); });
+  }
 }
-// Tổng quan và Duyệt ảnh tự cập nhật mỗi 20 giây khi có thay đổi (nhân viên gửi ảnh, người khác duyệt...). Không làm gì khi bạn đang gõ.
+// Tổng quan và Duyệt ảnh tự cập nhật mỗi 10 giây khi có thay đổi (nhân viên gửi ảnh, người khác duyệt...). Không làm gì khi bạn đang gõ.
 const dataSig = () => S.allPoints.map(p => p.id + p.status + (p.worker_id || '')).join() + '|' + S.allSubs.map(s => s.id + s.review).join() + '|' + JSON.stringify(S.venues);
 async function autoRefresh() {
   if (!S.authed || document.hidden || !['overview', 'review'].includes(S.tab)) return;
