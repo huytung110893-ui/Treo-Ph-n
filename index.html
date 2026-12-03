@@ -42,6 +42,9 @@ button:disabled,.btn.disabled{background:#b9c4bf;cursor:not-allowed;pointer-even
 img.preview{width:100%;border-radius:10px;margin:8px 0;display:block}
 .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
 a.link{color:var(--blue)}
+.modes{display:flex;gap:6px;margin:8px 0}
+.mode{flex:1;padding:10px 6px;font-size:14px;background:#e8efec;color:var(--brand-d)}
+.mode.on{background:var(--brand);color:#fff}
 </style>
 </head>
 <body>
@@ -57,7 +60,10 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const STATUS = {pending:['Chưa treo','s-pending'], submitted:['Chờ duyệt','s-submitted'], approved:['Đã duyệt','s-approved'], rejected:['Cần treo lại','s-rejected']};
 const MAX_PHOTO_AGE_MS = 15 * 60 * 1000;
 
-let code = '', data = null, pos = null, geoErr = '', view = 'login', current = null, shot = null;
+let code = '', data = null, pos = null, geoErr = '', view = 'login', current = null, shot = null, mode = 'near';
+// Chế độ xem danh sách: near = tất cả, gần tôi nhất trước; todo = chưa treo (kể cả cần treo lại); done = đã treo (đã gửi + đã duyệt)
+const isTodo = p => p.status === 'pending' || p.status === 'rejected';
+const MODES = [['near', 'Gần tôi nhất', () => true], ['todo', 'Chưa treo', isTodo], ['done', 'Đã treo', p => !isTodo(p)]];
 try { code = localStorage.getItem('pw_code') || ''; } catch (e) {}
 
 function dist(lat1, lng1, lat2, lng2) {
@@ -116,17 +122,19 @@ async function login(c) {
 /* ---------- Danh sách điểm ---------- */
 function renderList() {
   view = 'list'; current = null; shot = null;
-  const pts = data.points.slice();
-  const order = { rejected: 0, pending: 1, submitted: 2, approved: 3 };
-  pts.sort((a, b) => (order[a.status] - order[b.status]) || ((distTo(a) ?? 1e12) - (distTo(b) ?? 1e12)));
-  const done = pts.filter(p => p.status === 'submitted' || p.status === 'approved').length;
+  const all = data.points;
+  const done = all.filter(p => !isTodo(p)).length;
+  const sel = MODES.find(m => m[0] === mode) || MODES[0];
+  // Trong mọi chế độ đều xếp điểm gần bạn nhất lên đầu (chưa có GPS thì xếp theo mã)
+  const pts = all.filter(sel[2]).sort((a, b) => ((distTo(a) ?? 1e12) - (distTo(b) ?? 1e12)) || a.id.localeCompare(b.id));
   $('#app').innerHTML = `
     <div class="top"><div><h1>Xin chào, ${esc(data.worker.name)}</h1>
-      <div class="muted">Đã treo ${done}/${pts.length} điểm · bán kính hợp lệ ${data.radius_m} m</div></div>
+      <div class="muted">Đã treo ${done}/${all.length} điểm · bán kính hợp lệ ${data.radius_m} m</div></div>
       <button class="ghost" id="reload">Làm mới</button></div>
-    <div class="bar" style="margin:8px 0"><i style="width:${pts.length ? done / pts.length * 100 : 0}%"></i></div>
+    <div class="bar" style="margin:8px 0"><i style="width:${all.length ? done / all.length * 100 : 0}%"></i></div>
+    <div class="modes">${MODES.map(m => `<button class="mode ${m[0] === sel[0] ? 'on' : ''}" data-mode="${m[0]}">${m[1]} (${all.filter(m[2]).length})</button>`).join('')}</div>
     <div id="geo"></div>
-    ${pts.length ? '' : '<div class="card muted">Bạn chưa được giao điểm nào.</div>'}
+    ${pts.length ? '' : `<div class="card muted">${all.length ? 'Không có điểm nào trong mục này.' : 'Bạn chưa được giao điểm nào.'}</div>`}
     ${pts.map(p => {
       const [label, cls] = STATUS[p.status] || STATUS.pending;
       return `<div class="card" data-id="${esc(p.id)}">
@@ -144,6 +152,7 @@ function renderList() {
       </div>`;
     }).join('')}`;
   $('#reload').onclick = () => login(code);
+  document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { mode = b.dataset.mode; renderList(); });
   document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openCapture(b.dataset.open));
   refreshLive();
 }

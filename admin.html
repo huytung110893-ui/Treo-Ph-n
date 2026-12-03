@@ -42,6 +42,7 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
 .msg.err{background:#fde2e0;color:#7a130c}.msg.ok{background:#d1f0e2;color:#0a4f3a}.msg.warn{background:#fdf0d5;color:#7a4a05}
 .login{max-width:380px;margin:12vh auto}.login input{width:100%;margin:6px 0}
 code{background:#eef1ef;padding:1px 6px;border-radius:5px}
+.vpin{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;background:#111827;color:#fff;font-weight:700;font-size:12px;padding:5px 10px;border-radius:8px;border:2px solid #fbbf24;box-shadow:0 2px 6px rgba(0,0,0,.35)}
 </style>
 </head>
 <body>
@@ -55,7 +56,7 @@ const sb = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const STATUS = {pending:['Chưa treo','s-pending','#8a9690'], submitted:['Chờ duyệt','s-submitted','#2563eb'], approved:['Đã duyệt','s-approved','#0f6b4f'], rejected:['Cần treo lại','s-rejected','#b42318']};
-const S = { workers: [], points: [], subs: [], radius: 50, tab: 'overview', filter: 'pending', flash: null };
+const S = { workers: [], points: [], subs: [], venues: [], radius: 50, tab: 'overview', filter: 'pending', flash: null };
 let map = null;
 
 /* ---------- Đăng nhập ---------- */
@@ -91,10 +92,11 @@ async function loadAll() {
   if (bad) { S.flash = { t: 'err', m: 'Lỗi tải dữ liệu: ' + bad.error.message }; return; }
   S.workers = w.data; S.points = p.data; S.subs = s.data;
   const r = st.data.find(x => x.key === 'radius_m'); S.radius = r ? Number(r.value) : 50;
+  const v = st.data.find(x => x.key === 'venues'); try { S.venues = v ? JSON.parse(v.value) : []; } catch (e) { S.venues = []; }
 }
 
 /* ---------- Khung chính ---------- */
-const TABS = [['overview', 'Tổng quan'], ['map', 'Bản đồ'], ['review', 'Duyệt ảnh'], ['points', 'Điểm treo'], ['workers', 'Nhân viên'], ['settings', 'Cài đặt']];
+const TABS = [['overview', 'Tổng quan'], ['map', 'Bản đồ'], ['review', 'Duyệt ảnh'], ['venues', 'Shop / Trung Tâm'], ['points', 'Điểm treo'], ['workers', 'Nhân viên'], ['settings', 'Cài đặt']];
 function render() {
   if (map) { map.remove(); map = null; }
   const pendingReview = S.subs.filter(x => x.review === 'pending').length;
@@ -108,12 +110,24 @@ function render() {
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; render(); });
   $('#refresh').onclick = async () => { await loadAll(); render(); };
   $('#out').onclick = async () => { await sb.auth.signOut(); renderLogin(); };
-  ({ overview: tabOverview, map: tabMap, review: tabReview, points: tabPoints, workers: tabWorkers, settings: tabSettings })[S.tab]();
+  ({ overview: tabOverview, map: tabMap, review: tabReview, venues: tabVenues, points: tabPoints, workers: tabWorkers, settings: tabSettings })[S.tab]();
 }
 const flash = (t, m) => { S.flash = { t, m }; };
 const workerName = id => (S.workers.find(w => w.id === id) || {}).name || '—';
 const chip = st => { const [l, c] = STATUS[st] || STATUS.pending; return `<span class="chip ${c}">${l}</span>`; };
 const latestSub = pid => S.subs.find(x => x.point_id === pid);
+
+/* ---------- Shop / Trung Tâm Khai trương (hiện trên bản đồ) ---------- */
+const VENUE_LABEL = 'Shop / Trung Tâm Khai trương';
+function addVenues(target, only) {
+  const out = [];
+  S.venues.filter(v => v.lat != null && (!only || v.name === only)).forEach(v => {
+    L.marker([v.lat, v.lng], { zIndexOffset: 1000, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="vpin">🏬 ${esc(v.name)}</div>` }) })
+      .bindPopup(`<b>${esc(v.name)}</b><br>${esc(v.address || '')}<br><a href="${esc(v.link || 'https://www.google.com/maps/search/?api=1&query=' + v.lat + ',' + v.lng)}" target="_blank" rel="noopener">Mở Google Maps</a>`).addTo(target);
+    out.push([v.lat, v.lng]);
+  });
+  return out;
+}
 
 /* ---------- Tổng quan ---------- */
 function tabOverview() {
@@ -146,7 +160,8 @@ function tabOverview() {
   const pts = S.points.filter(p => p.lat != null);
   pts.forEach(p => L.circleMarker([p.lat, p.lng], { radius: 8, color: '#fff', weight: 1.5, fillColor: STATUS[p.status][2], fillOpacity: .95 })
     .bindPopup(`<b>${esc(p.id)}</b> ${esc(p.name)}<br>${STATUS[p.status][0]} · ${esc(workerName(p.worker_id))}`).addTo(map));
-  pts.length ? map.fitBounds(pts.map(p => [p.lat, p.lng]), { padding: [30, 30] }) : map.setView([10.78, 106.7], 11);
+  const vb = addVenues(map), ob = pts.map(p => [p.lat, p.lng]).concat(vb);
+  ob.length ? map.fitBounds(ob, { padding: [30, 30] }) : map.setView([10.78, 106.7], 11);
 }
 
 /* ---------- Bản đồ các điểm ---------- */
@@ -160,7 +175,7 @@ function tabMap() {
   $('#content').innerHTML = `<div class="card">
     <div class="row">
       <label>Tô màu theo <select id="mby"><option value="status">Trạng thái</option><option value="worker">Nhân viên</option></select></label>
-      <label>Shop <select id="mshop"><option value="">Tất cả</option>${[...new Set(S.points.map(p => p.shop).filter(Boolean))].map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></label>
+      <label>${VENUE_LABEL} <select id="mshop"><option value="">Tất cả</option>${[...new Set([...S.venues.map(v => v.name), ...S.points.map(p => p.shop)].filter(Boolean))].map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></label>
       <label>Nhân viên <select id="mw"><option value="">Tất cả</option><option value="none">Chưa giao</option>${S.workers.map(w => `<option value="${w.id}">${esc(w.name)}</option>`).join('')}</select></label>
       <label>Trạng thái <select id="ms"><option value="">Tất cả</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></label>
       <label><input type="checkbox" id="mr"> Vòng bán kính ${S.radius} m</label>
@@ -169,10 +184,11 @@ function tabMap() {
     <div class="row muted" id="mleg" style="margin-top:6px"></div></div>`;
   map = baseMap('map');
   const layer = L.layerGroup().addTo(map);
+  const vlayer = L.layerGroup().addTo(map);
   let fitted = false;
   const dot = c => `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${c}"></span>`;
   const draw = () => {
-    layer.clearLayers();
+    layer.clearLayers(); vlayer.clearLayers();
     const by = $('#mby').value, fw = $('#mw').value, fs = $('#ms').value, fsh = $('#mshop').value, rad = $('#mr').checked;
     const colorOf = p => by === 'status' ? STATUS[p.status][2] : (p.worker_id ? WCOL[S.workers.findIndex(w => w.id === p.worker_id) % WCOL.length] : '#8a9690');
     const pts = S.points.filter(p => (!fw || (fw === 'none' ? !p.worker_id : p.worker_id === fw)) && (!fs || p.status === fs) && (!fsh || p.shop === fsh));
@@ -184,11 +200,13 @@ function tabMap() {
           <a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">Mở Google Maps</a>`).addTo(layer);
       if (rad) L.circle([p.lat, p.lng], { radius: S.radius, color: col, weight: 1, fillOpacity: .08, interactive: false }).addTo(layer);
     });
+    const vb = addVenues(vlayer, fsh);
     $('#mcount').textContent = `${pts.length}/${S.points.length} điểm`;
     $('#mleg').innerHTML = by === 'status'
-      ? Object.values(STATUS).map(v => `<span>${dot(v[2])} ${v[0]}</span>`).join(' ')
+      ? '<span><span class="vpin" style="position:static;transform:none;padding:1px 6px">🏬</span> ' + VENUE_LABEL + '</span> ' + Object.values(STATUS).map(v => `<span>${dot(v[2])} ${v[0]}</span>`).join(' ')
       : S.workers.map((w, i) => `<span>${dot(WCOL[i % WCOL.length])} ${esc(w.name)}</span>`).join(' ') + `<span>${dot('#8a9690')} Chưa giao</span>`;
-    if (!fitted) { fitted = true; pts.length ? map.fitBounds(pts.map(p => [p.lat, p.lng]), { padding: [30, 30] }) : map.setView([10.78, 106.7], 11); }
+    const fb = pts.map(p => [p.lat, p.lng]).concat(vb);
+    if (!fitted) { fitted = true; fb.length ? map.fitBounds(fb, { padding: [30, 30] }) : map.setView([10.78, 106.7], 11); }
   };
   ['mby', 'mshop', 'mw', 'ms', 'mr'].forEach(id => $('#' + id).onchange = draw);
   draw();
@@ -233,6 +251,38 @@ async function review(id, result, note) {
   const r2 = await sb.from('points').update({ status: result }).eq('id', s.point_id);
   if (r1.error || r2.error) flash('err', 'Lưu thất bại: ' + (r1.error || r2.error).message); else flash('ok', `${s.point_id}: ${result === 'approved' ? 'đã duyệt' : 'đã từ chối'}.`);
   await loadAll(); render();
+}
+
+/* ---------- Tab Shop / Trung Tâm ---------- */
+function tabVenues() {
+  $('#content').innerHTML = `
+    <div class="card"><h2>Thêm ${VENUE_LABEL}</h2>
+      <p class="muted">Điền tên, địa chỉ và dán link Google Maps của shop hoặc trung tâm. Vị trí sẽ hiện trên bản đồ cùng các điểm treo phướn. Link rút gọn (maps.app.goo.gl) không đọc được tọa độ: hãy mở ra lấy link đầy đủ, hoặc điền thêm vĩ độ và kinh độ.</p>
+      <div class="row" style="margin-bottom:8px"><input id="vn" placeholder="Tên Shop / Trung Tâm" style="width:240px"><input id="va" placeholder="Địa chỉ" style="flex:1;min-width:240px"></div>
+      <div class="row"><input id="vl" placeholder="Link Google Maps" style="flex:1;min-width:240px"><input id="vlat" placeholder="Vĩ độ (nếu cần)" style="width:130px"><input id="vlng" placeholder="Kinh độ (nếu cần)" style="width:130px"><button id="vadd">Thêm</button></div><div id="vmsg"></div></div>
+    <div class="card"><h2>Danh sách (${S.venues.length})</h2><div class="tablewrap"><table>
+      <tr><th>Tên</th><th>Địa chỉ</th><th>Số điểm treo</th><th>Maps</th><th></th></tr>
+      ${S.venues.map((v, i) => `<tr><td><b>${esc(v.name)}</b></td><td>${esc(v.address || '')}</td><td>${S.points.filter(p => p.shop === v.name).length}</td>
+        <td><a href="${esc(v.link || 'https://www.google.com/maps/search/?api=1&query=' + v.lat + ',' + v.lng)}" target="_blank" rel="noopener">Mở</a></td>
+        <td><button class="ghost" data-vdel="${i}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Chưa có shop hoặc trung tâm nào.</td></tr>'}
+    </table></div></div>`;
+  const save = async (list, okMsg) => {
+    const { error } = await sb.from('settings').upsert({ key: 'venues', value: JSON.stringify(list) });
+    flash(error ? 'err' : 'ok', error ? error.message : okMsg); await loadAll(); render();
+  };
+  $('#vadd').onclick = () => {
+    const name = $('#vn').value.trim(), link = $('#vl').value.trim(), msg = $('#vmsg');
+    let lat = parseFloat($('#vlat').value), lng = parseFloat($('#vlng').value);
+    if (!name) { msg.innerHTML = '<div class="msg err">Nhập tên.</div>'; return; }
+    if (S.venues.some(v => v.name.toLowerCase() === name.toLowerCase())) { msg.innerHTML = '<div class="msg err">Tên này đã có.</div>'; return; }
+    if (isNaN(lat) || isNaN(lng)) { const c = coordsFromLink(link); if (c) [lat, lng] = c; }
+    if (isNaN(lat) || isNaN(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) { msg.innerHTML = '<div class="msg err">Không đọc được tọa độ từ link. Dán link Google Maps đầy đủ (có dạng .../@10.77,106.70,...) hoặc điền vĩ độ và kinh độ.</div>'; return; }
+    save([...S.venues, { name, address: $('#va').value.trim() || null, link: link || null, lat, lng }], `Đã thêm ${name}.`);
+  };
+  document.querySelectorAll('[data-vdel]').forEach(b => b.onclick = () => {
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Bấm lần nữa để xóa'; return; }
+    save(S.venues.filter((_, i) => i !== +b.dataset.vdel), 'Đã xóa. Các điểm treo đã gắn tên này vẫn giữ nguyên.');
+  });
 }
 
 /* ---------- Điểm treo ---------- */
@@ -310,7 +360,7 @@ function tabPoints() {
     <div class="card"><h2>Nhập danh sách điểm</h2>
       <p class="muted">Dán dữ liệu hoặc chọn file CSV. Cột: <code>ma, ten, dia_chi, link_maps, lat, lng, ghi_chu</code>. Có thể bỏ lat và lng nếu link_maps là link đầy đủ chứa tọa độ. Link rút gọn (maps.app.goo.gl) cần mở ra lấy link đầy đủ, hoặc điền lat, lng.</p>
       <div class="row" style="margin-bottom:8px">
-        <label>Shop / đợt khai trương <input id="shop" placeholder="Ví dụ: Shop Quận 7" style="width:210px"></label>
+        <label>${VENUE_LABEL} <input id="shop" list="venuelist" placeholder="Chọn hoặc gõ tên" style="width:230px"></label><datalist id="venuelist">${S.venues.map(v => `<option value="${esc(v.name)}">`).join('')}</datalist>
         <label>Coi là trùng nếu cách nhau ≤ <input id="dup" type="number" min="0" max="500" value="20" style="width:70px"> m</label>
         <label><input type="checkbox" id="allowdup"> Vẫn nhập điểm trùng vị trí</label></div>
       <textarea id="csv" placeholder="ma,ten,dia_chi,link_maps,lat,lng,ghi_chu"></textarea>
@@ -319,7 +369,7 @@ function tabPoints() {
         <button id="imp">Nhập vào hệ thống</button><button class="ghost" id="tpl">Tải file mẫu</button></div><div id="impmsg"></div><div id="pvbox"></div></div>
     <div class="card"><div class="row spread"><h2>Danh sách ${S.points.length} điểm</h2>
       <div class="row"><button class="ghost" id="split">Chia đều điểm chưa giao</button><button class="ghost" id="exp">Xuất CSV</button></div></div>
-      <div class="tablewrap"><table><tr><th>Mã</th><th>Shop</th><th>Nhà thuốc</th><th>Giao cho</th><th>Trạng thái</th><th>Khoảng cách</th><th></th></tr>
+      <div class="tablewrap"><table><tr><th>Mã</th><th>Shop / Trung Tâm</th><th>Nhà thuốc</th><th>Giao cho</th><th>Trạng thái</th><th>Khoảng cách</th><th></th></tr>
       ${S.points.map(p => { const s = latestSub(p.id);
         return `<tr><td>${esc(p.id)}</td><td>${esc(p.shop || '—')}</td><td>${esc(p.name)}<div class="muted">${esc(p.address || '')}</div></td>
         <td><select data-asg="${esc(p.id)}"><option value="">— chưa giao —</option>${S.workers.map(w => `<option value="${w.id}" ${p.worker_id === w.id ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></td>
