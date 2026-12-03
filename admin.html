@@ -368,13 +368,13 @@ function tabPoints() {
         <button class="ghost" id="pv">Xem trước trên bản đồ</button>
         <button id="imp">Nhập vào hệ thống</button><button class="ghost" id="tpl">Tải file mẫu</button></div><div id="impmsg"></div><div id="pvbox"></div></div>
     <div class="card"><div class="row spread"><h2>Danh sách ${S.points.length} điểm</h2>
-      <div class="row"><button class="ghost" id="split">Chia đều điểm chưa giao</button><button class="ghost" id="exp">Xuất CSV</button></div></div>
-      <div class="tablewrap"><table><tr><th>Mã</th><th>Shop / Trung Tâm</th><th>Nhà thuốc</th><th>Giao cho</th><th>Trạng thái</th><th>Khoảng cách</th><th></th></tr>
+      <div class="row"><button class="ghost" id="split">Chia đều điểm chưa giao</button><button class="ghost" id="exp">Xuất CSV</button><button class="bad" id="delsel" disabled>Xóa các điểm đã chọn</button></div></div>
+      <div class="tablewrap"><table><tr><th><input type="checkbox" id="selall" title="Chọn tất cả"></th><th>Mã</th><th>Shop / Trung Tâm</th><th>Nhà thuốc</th><th>Giao cho</th><th>Trạng thái</th><th>Khoảng cách</th><th></th></tr>
       ${S.points.map(p => { const s = latestSub(p.id);
-        return `<tr><td>${esc(p.id)}</td><td>${esc(p.shop || '—')}</td><td>${esc(p.name)}<div class="muted">${esc(p.address || '')}</div></td>
+        return `<tr><td><input type="checkbox" data-sel="${esc(p.id)}"></td><td>${esc(p.id)}</td><td>${esc(p.shop || '—')}</td><td>${esc(p.name)}<div class="muted">${esc(p.address || '')}</div></td>
         <td><select data-asg="${esc(p.id)}"><option value="">— chưa giao —</option>${S.workers.map(w => `<option value="${w.id}" ${p.worker_id === w.id ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></td>
         <td>${chip(p.status)}</td><td>${s && s.distance_m != null ? Math.round(s.distance_m) + ' m' : '—'}</td>
-        <td><a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">Maps</a></td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">Chưa có điểm nào. Nhập danh sách ở trên.</td></tr>'}
+        <td><a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">Maps</a></td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">Chưa có điểm nào. Nhập danh sách ở trên.</td></tr>'}
       </table></div></div>`;
   $('#file').onchange = async e => { const f = e.target.files[0]; if (f) $('#csv').value = await f.text(); };
   $('#pv').onclick = () => {
@@ -430,6 +430,18 @@ function tabPoints() {
     flash('ok', `Đã chia ${free.length} điểm cho ${n} nhân viên theo từng khu.`); await loadAll(); render();
   };
   $('#exp').onclick = exportCSV;
+  const sels = () => [...document.querySelectorAll('[data-sel]:checked')].map(c => c.dataset.sel);
+  const upd = () => { const n = sels().length; const b = $('#delsel'); b.disabled = !n; b.textContent = n ? `Xóa ${n} điểm đã chọn` : 'Xóa các điểm đã chọn'; b.dataset.sure = ''; };
+  document.querySelectorAll('[data-sel]').forEach(c => c.onchange = upd);
+  $('#selall').onchange = e => { document.querySelectorAll('[data-sel]').forEach(c => c.checked = e.target.checked); upd(); };
+  $('#delsel').onclick = async () => {
+    const ids = sels(); if (!ids.length) return;
+    const b = $('#delsel');
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = `Bấm lần nữa để xóa ${ids.length} điểm`; return; }
+    const { error } = await sb.from('points').delete().in('id', ids);
+    flash(error ? 'err' : 'ok', error ? 'Xóa thất bại: ' + error.message : `Đã xóa ${ids.length} điểm (cùng ảnh đã gửi của các điểm đó).`);
+    await loadAll(); render();
+  };
 }
 function download(name, text) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' })); a.download = name; a.click();
