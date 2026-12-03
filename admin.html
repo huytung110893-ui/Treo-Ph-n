@@ -42,13 +42,21 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
 .msg.err{background:#fde2e0;color:#7a130c}.msg.ok{background:#d1f0e2;color:#0a4f3a}.msg.warn{background:#fdf0d5;color:#7a4a05}
 .login{max-width:380px;margin:12vh auto}.login input{width:100%;margin:6px 0}
 code{background:#eef1ef;padding:1px 6px;border-radius:5px}
-.vpin{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;background:#111827;color:#fff;font-weight:700;font-size:12px;padding:5px 10px;border-radius:8px;border:2px solid #fbbf24;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.vbox{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:0 6px 0 8px;background:#fff;width:460px;max-width:100%;font-size:13px}
+.vbox input{border:0;outline:0;flex:1;padding:4px 0;min-width:0;font-size:13px}
+.vbox button{background:none;color:var(--muted);padding:0 4px;font-size:11px;line-height:1;display:none}
+.vlist{position:absolute;top:100%;left:0;right:0;z-index:1000;background:#fff;border:1px solid var(--line);border-radius:8px;margin-top:4px;max-height:260px;overflow:auto;box-shadow:0 6px 18px rgba(0,0,0,.15)}
+.vitem{padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--line)}.vitem:hover{background:#eef5f1}
+.vchip{max-width:100%;display:inline-flex;align-items:flex-start;gap:8px;background:#e8efec;color:var(--brand-d);font-size:13px;line-height:1.4;padding:6px 8px 6px 12px;border-radius:10px}
+.vchip button{background:none;color:var(--brand-d);padding:0 4px;font-size:11px;line-height:1}
+.vpin{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;background:#0ea5e9;color:#fff;font-weight:700;font-size:12px;padding:5px 10px;border-radius:8px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}
 </style>
 </head>
 <body>
 <div class="wrap" id="app"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="config.js"></script>
 <script>
 const cfg = window.APP_CONFIG || {};
@@ -56,7 +64,7 @@ const sb = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const STATUS = {pending:['Chưa treo','s-pending','#8a9690'], submitted:['Chờ duyệt','s-submitted','#2563eb'], approved:['Đã duyệt','s-approved','#0f6b4f'], rejected:['Cần treo lại','s-rejected','#b42318']};
-const S = { workers: [], points: [], subs: [], venues: [], radius: 50, tab: 'overview', filter: 'pending', flash: null };
+const S = { workers: [], points: [], subs: [], allWorkers: [], allPoints: [], allSubs: [], workerShops: {}, myShop: (() => { try { return localStorage.getItem('pw_my_shop') || ''; } catch (e) { return ''; } })(), venues: [], activeWorker: (() => { try { return localStorage.getItem('pw_active_worker') || ''; } catch (e) { return ''; } })(), radius: 50, tab: 'overview', filter: 'pending', flash: null };
 let map = null;
 
 /* ---------- Đăng nhập ---------- */
@@ -79,7 +87,19 @@ function renderLogin(err) {
   };
   $('#go').onclick = go; $('#pw').onkeydown = e => { if (e.key === 'Enter') go(); };
 }
-async function start() { await loadAll(); render(); }
+let refreshTimer = null;
+async function start() {
+  await loadAll(); render(); S.authed = true;
+  if (!refreshTimer) refreshTimer = setInterval(autoRefresh, 20000);
+}
+// Tổng quan và Duyệt ảnh tự cập nhật mỗi 20 giây khi có thay đổi (nhân viên gửi ảnh, người khác duyệt...). Không làm gì khi bạn đang gõ.
+const dataSig = () => S.allPoints.map(p => p.id + p.status + (p.worker_id || '')).join() + '|' + S.allSubs.map(s => s.id + s.review).join() + '|' + JSON.stringify(S.venues);
+async function autoRefresh() {
+  if (!S.authed || document.hidden || !['overview', 'review'].includes(S.tab)) return;
+  const a = document.activeElement; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+  const before = dataSig(); await loadAll();
+  if (dataSig() !== before) render();
+}
 
 async function loadAll() {
   const [w, p, s, st] = await Promise.all([
@@ -90,9 +110,25 @@ async function loadAll() {
   ]);
   const bad = [w, p, s, st].find(r => r.error);
   if (bad) { S.flash = { t: 'err', m: 'Lỗi tải dữ liệu: ' + bad.error.message }; return; }
-  S.workers = w.data; S.points = p.data; S.subs = s.data;
+  S.allWorkers = w.data; S.allPoints = p.data.slice().sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true })); S.allSubs = s.data;
   const r = st.data.find(x => x.key === 'radius_m'); S.radius = r ? Number(r.value) : 50;
   const v = st.data.find(x => x.key === 'venues'); try { S.venues = v ? JSON.parse(v.value) : []; } catch (e) { S.venues = []; }
+  const ws = st.data.find(x => x.key === 'worker_shops'); try { S.workerShops = ws ? JSON.parse(ws.value) : {}; } catch (e) { S.workerShops = {}; }
+  applyFilter();
+}
+// "Shop/ Trung Tâm": S.points / S.subs / S.workers là phần dữ liệu đã lọc theo shop đang chọn (chọn "Tất cả" thì không lọc).
+// Dữ liệu đầy đủ nằm ở S.allPoints / S.allSubs / S.allWorkers (dùng khi cần kiểm tra trùng và đánh mã toàn hệ thống).
+function applyFilter() {
+  // Shop đang chọn đã bị xóa (không còn trong danh sách shop hay điểm nào): quay về "Tất cả shop"
+  if (S.myShop && !S.venues.some(v => v.name === S.myShop) && !S.allPoints.some(p => p.shop === S.myShop)) {
+    S.myShop = ''; try { localStorage.removeItem('pw_my_shop'); } catch (e) {}
+  }
+  const sh = S.myShop;
+  S.points = sh ? S.allPoints.filter(p => p.shop === sh) : S.allPoints;
+  const ids = new Set(S.points.map(p => p.id));
+  S.subs = sh ? S.allSubs.filter(s => ids.has(s.point_id)) : S.allSubs;
+  const wset = new Set(S.points.map(p => p.worker_id).filter(Boolean));
+  S.workers = sh ? S.allWorkers.filter(w => S.workerShops[w.id] === sh || wset.has(w.id)) : S.allWorkers;
 }
 
 /* ---------- Khung chính ---------- */
@@ -102,18 +138,39 @@ function render() {
   const pendingReview = S.subs.filter(x => x.review === 'pending').length;
   $('#app').innerHTML = `
     <div class="row spread"><h1>Quản lý treo phướn</h1>
-      <div class="row"><button class="ghost" id="refresh">Tải lại</button><button class="ghost" id="out">Đăng xuất</button></div></div>
+      <div class="row"><label><b>Shop/ Trung Tâm</b> <select id="myshop"><option value="">Tất cả shop</option>${[...new Set([...S.venues.map(v => v.name), ...S.allPoints.map(p => p.shop)].filter(Boolean))].map(s => `<option value="${esc(s)}" ${s === S.myShop ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
+        ${S.myShop && venueAddr(S.myShop) ? `<span class="muted" id="myaddr" style="max-width:340px">Địa chỉ: ${esc(venueAddr(S.myShop))}</span>` : ''}
+        <button class="ghost" id="refresh">Tải lại</button><button class="ghost" id="out">Đăng xuất</button></div></div>
     <div class="tabs">${TABS.map(([k, l]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-tab="${k}">${l}${k === 'review' && pendingReview ? ` (${pendingReview})` : ''}</button>`).join('')}</div>
     ${S.flash ? `<div class="msg ${S.flash.t}">${esc(S.flash.m)}</div>` : ''}
     <div id="content"></div>`;
   S.flash = null;
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; render(); });
+  $('#myshop').onchange = e => {
+    S.myShop = e.target.value; try { localStorage.setItem('pw_my_shop', S.myShop); } catch (x) {}
+    applyFilter(); render();
+  };
   $('#refresh').onclick = async () => { await loadAll(); render(); };
-  $('#out').onclick = async () => { await sb.auth.signOut(); renderLogin(); };
+  $('#out').onclick = async () => { S.authed = false; await sb.auth.signOut(); renderLogin(); };
   ({ overview: tabOverview, map: tabMap, review: tabReview, venues: tabVenues, points: tabPoints, workers: tabWorkers, settings: tabSettings })[S.tab]();
 }
 const flash = (t, m) => { S.flash = { t, m }; };
-const workerName = id => (S.workers.find(w => w.id === id) || {}).name || '—';
+const venueAddr = name => ((S.venues.find(v => v.name === name) || {}).address) || '';
+// Bấm đúp chuột vào chữ có data-copy để sao chép
+function copyText(text) {
+  const done = () => {
+    const t = document.createElement('div'); t.textContent = 'Đã sao chép: ' + text;
+    t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#17211d;color:#fff;padding:8px 16px;border-radius:8px;z-index:3000;max-width:90vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px';
+    document.body.appendChild(t); setTimeout(() => t.remove(), 1600);
+  };
+  const fallback = () => {
+    const a = document.createElement('textarea'); a.value = text; a.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(a); a.select(); try { document.execCommand('copy'); done(); } catch (e) {} a.remove();
+  };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+}
+document.addEventListener('dblclick', e => { const el = e.target.closest && e.target.closest('[data-copy]'); if (el) copyText(el.dataset.copy); });
+const workerName = id => (S.allWorkers.find(w => w.id === id) || {}).name || '—';
 const chip = st => { const [l, c] = STATUS[st] || STATUS.pending; return `<span class="chip ${c}">${l}</span>`; };
 const latestSub = pid => S.subs.find(x => x.point_id === pid);
 
@@ -122,7 +179,7 @@ const VENUE_LABEL = 'Shop / Trung Tâm Khai trương';
 function addVenues(target, only) {
   const out = [];
   S.venues.filter(v => v.lat != null && (!only || v.name === only)).forEach(v => {
-    L.marker([v.lat, v.lng], { zIndexOffset: 1000, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="vpin">🏬 ${esc(v.name)}</div>` }) })
+    L.marker([v.lat, v.lng], { zIndexOffset: 1000, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="vpin">${esc(v.name)}</div>` }) })
       .bindPopup(`<b>${esc(v.name)}</b><br>${esc(v.address || '')}<br><a href="${esc(v.link || 'https://www.google.com/maps/search/?api=1&query=' + v.lat + ',' + v.lng)}" target="_blank" rel="noopener">Mở Google Maps</a>`).addTo(target);
     out.push([v.lat, v.lng]);
   });
@@ -134,11 +191,14 @@ function tabOverview() {
   const c = { pending: 0, submitted: 0, approved: 0, rejected: 0 };
   S.points.forEach(p => c[p.status]++);
   const total = S.points.length, done = c.approved;
+  // Số phướn triển khai: tổng số bạn đã điền ở tab Shop / Trung Tâm (nếu đang chọn một shop thì chỉ tính shop đó)
+  const target = S.venues.filter(v => !S.myShop || v.name === S.myShop).reduce((s, v) => s + (Number(v.target) || 0), 0);
   const unassigned = S.points.filter(p => !p.worker_id).length;
   const outRange = S.subs.filter(s => s.review === 'pending' && s.in_range === false).length;
   $('#content').innerHTML = `
     <div class="stats">
-      <div class="stat">Tổng điểm<b>${total}</b></div>
+      <div class="stat">Số phướn triển khai<b>${target || '—'}</b></div>
+      <div class="stat">Tổng điểm<b>${total}${target ? '/' + target : ''}</b></div>
       <div class="stat">Đã duyệt<b style="color:var(--brand)">${c.approved}</b></div>
       <div class="stat">Chờ duyệt<b style="color:#1e40af">${c.submitted}</b></div>
       <div class="stat">Chưa treo<b>${c.pending}</b></div>
@@ -160,7 +220,7 @@ function tabOverview() {
   const pts = S.points.filter(p => p.lat != null);
   pts.forEach(p => L.circleMarker([p.lat, p.lng], { radius: 8, color: '#fff', weight: 1.5, fillColor: STATUS[p.status][2], fillOpacity: .95 })
     .bindPopup(`<b>${esc(p.id)}</b> ${esc(p.name)}<br>${STATUS[p.status][0]} · ${esc(workerName(p.worker_id))}`).addTo(map));
-  const vb = addVenues(map), ob = pts.map(p => [p.lat, p.lng]).concat(vb);
+  const vb = addVenues(map, S.myShop), ob = pts.map(p => [p.lat, p.lng]).concat(vb);
   ob.length ? map.fitBounds(ob, { padding: [30, 30] }) : map.setView([10.78, 106.7], 11);
 }
 
@@ -200,10 +260,10 @@ function tabMap() {
           <a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">Mở Google Maps</a>`).addTo(layer);
       if (rad) L.circle([p.lat, p.lng], { radius: S.radius, color: col, weight: 1, fillOpacity: .08, interactive: false }).addTo(layer);
     });
-    const vb = addVenues(vlayer, fsh);
+    const vb = addVenues(vlayer, fsh || S.myShop);
     $('#mcount').textContent = `${pts.length}/${S.points.length} điểm`;
     $('#mleg').innerHTML = by === 'status'
-      ? '<span><span class="vpin" style="position:static;transform:none;padding:1px 6px">🏬</span> ' + VENUE_LABEL + '</span> ' + Object.values(STATUS).map(v => `<span>${dot(v[2])} ${v[0]}</span>`).join(' ')
+      ? '<span><span class="vpin" style="position:static;transform:none;padding:1px 8px;border-width:1px">&nbsp;&nbsp;&nbsp;</span> ' + VENUE_LABEL + '</span> ' + Object.values(STATUS).map(v => `<span>${dot(v[2])} ${v[0]}</span>`).join(' ')
       : S.workers.map((w, i) => `<span>${dot(WCOL[i % WCOL.length])} ${esc(w.name)}</span>`).join(' ') + `<span>${dot('#8a9690')} Chưa giao</span>`;
     const fb = pts.map(p => [p.lat, p.lng]).concat(vb);
     if (!fitted) { fitted = true; fb.length ? map.fitBounds(fb, { padding: [30, 30] }) : map.setView([10.78, 106.7], 11); }
@@ -257,42 +317,79 @@ async function review(id, result, note) {
 function tabVenues() {
   $('#content').innerHTML = `
     <div class="card"><h2>Thêm ${VENUE_LABEL}</h2>
-      <p class="muted">Điền tên, địa chỉ và dán link Google Maps của shop hoặc trung tâm. Vị trí sẽ hiện trên bản đồ cùng các điểm treo phướn. Link rút gọn (maps.app.goo.gl) không đọc được tọa độ: hãy mở ra lấy link đầy đủ, hoặc điền thêm vĩ độ và kinh độ.</p>
-      <div class="row" style="margin-bottom:8px"><input id="vn" placeholder="Tên Shop / Trung Tâm" style="width:240px"><input id="va" placeholder="Địa chỉ" style="flex:1;min-width:240px"></div>
+      <div class="row" style="margin-bottom:8px"><input id="vn" placeholder="Tên Shop / Trung Tâm" style="width:240px"><input id="va" placeholder="Địa chỉ" style="flex:1;min-width:240px"><label><b>Số phướn triển khai</b> <input id="vt" type="number" min="1" placeholder="Điền số" style="width:110px"></label></div>
       <div class="row"><input id="vl" placeholder="Link Google Maps" style="flex:1;min-width:240px"><input id="vlat" placeholder="Vĩ độ (nếu cần)" style="width:130px"><input id="vlng" placeholder="Kinh độ (nếu cần)" style="width:130px"><button id="vadd">Thêm</button></div><div id="vmsg"></div></div>
-    <div class="card"><h2>Danh sách (${S.venues.length})</h2><div class="tablewrap"><table>
-      <tr><th>Tên</th><th>Địa chỉ</th><th>Số điểm treo</th><th>Maps</th><th></th></tr>
-      ${S.venues.map((v, i) => `<tr><td><b>${esc(v.name)}</b></td><td>${esc(v.address || '')}</td><td>${S.points.filter(p => p.shop === v.name).length}</td>
+    <div class="card"><div class="row spread"><h2>Danh sách (${S.venues.length})</h2>
+      <div class="vbox" style="width:320px"><span>🔍</span><input id="vsearch" placeholder="Tìm shop theo tên hoặc địa chỉ..." autocomplete="off"><button type="button" id="vsx" title="Xóa chữ đang gõ">✕</button></div></div>
+      <div class="tablewrap"><table>
+      <tr><th>Tên</th><th>Địa chỉ</th><th>Số phướn triển khai</th><th>Số điểm treo</th><th>Maps</th><th></th></tr>
+      ${S.venues.map((v, i) => `<tr data-vq="${esc(norm(v.name + ' ' + (v.address || '')))}"><td><b>${esc(v.name)}</b></td><td>${esc(v.address || '')}</td>
+        <td><input type="number" min="0" data-vtarget="${i}" value="${v.target || ''}" placeholder="Điền số" style="width:100px"></td><td>${S.allPoints.filter(p => p.shop === v.name).length}</td>
         <td><a href="${esc(v.link || 'https://www.google.com/maps/search/?api=1&query=' + v.lat + ',' + v.lng)}" target="_blank" rel="noopener">Mở</a></td>
-        <td><button class="ghost" data-vdel="${i}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Chưa có shop hoặc trung tâm nào.</td></tr>'}
+        <td><button class="bad" data-vdel="${i}" title="Xóa shop cùng toàn bộ điểm treo, ảnh và nhân viên của shop">Xóa sạch</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">Chưa có shop hoặc trung tâm nào.</td></tr>'}
     </table></div></div>`;
   const save = async (list, okMsg) => {
     const { error } = await sb.from('settings').upsert({ key: 'venues', value: JSON.stringify(list) });
     flash(error ? 'err' : 'ok', error ? error.message : okMsg); await loadAll(); render();
   };
-  $('#vadd').onclick = () => {
+  $('#vadd').onclick = async () => {
     const name = $('#vn').value.trim(), link = $('#vl').value.trim(), msg = $('#vmsg');
     let lat = parseFloat($('#vlat').value), lng = parseFloat($('#vlng').value);
     if (!name) { msg.innerHTML = '<div class="msg err">Nhập tên.</div>'; return; }
+    const target = Math.round(Number($('#vt').value));
+    if (!(target >= 1)) { msg.innerHTML = '<div class="msg err">Điền Số phướn triển khai trước khi thêm.</div>'; $('#vt').focus(); return; }
     if (S.venues.some(v => v.name.toLowerCase() === name.toLowerCase())) { msg.innerHTML = '<div class="msg err">Tên này đã có.</div>'; return; }
     if (isNaN(lat) || isNaN(lng)) { const c = coordsFromLink(link); if (c) [lat, lng] = c; }
-    if (isNaN(lat) || isNaN(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) { msg.innerHTML = '<div class="msg err">Không đọc được tọa độ từ link. Dán link Google Maps đầy đủ (có dạng .../@10.77,106.70,...) hoặc điền vĩ độ và kinh độ.</div>'; return; }
-    save([...S.venues, { name, address: $('#va').value.trim() || null, link: link || null, lat, lng }], `Đã thêm ${name}.`);
+    // Link rút gọn (maps.app.goo.gl): nhờ hàm trên Supabase đổi thành tọa độ
+    if ((isNaN(lat) || isNaN(lng)) && /^https?:\/\/(maps\.app\.goo\.gl\/|goo\.gl\/maps\/)/i.test(link)) {
+      msg.innerHTML = '<div class="msg warn">Đang đổi link rút gọn thành tọa độ...</div>';
+      try { const c = await resolveOne(link); if (c) [lat, lng] = c; } catch (e) { msg.innerHTML = `<div class="msg err">Chưa đổi được link rút gọn (${esc(e.message)}). Hãy điền vĩ độ và kinh độ.</div>`; return; }
+    }
+    if (isNaN(lat) || isNaN(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) { msg.innerHTML = '<div class="msg err">Không đọc được tọa độ từ link. Dán link Google Maps (đầy đủ hoặc rút gọn) hoặc điền vĩ độ và kinh độ.</div>'; return; }
+    save([...S.venues, { name, address: $('#va').value.trim() || null, link: link || null, lat, lng, target }], `Đã thêm ${name}. Số phướn triển khai: ${target}.`);
   };
-  document.querySelectorAll('[data-vdel]').forEach(b => b.onclick = () => {
-    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Bấm lần nữa để xóa'; return; }
-    save(S.venues.filter((_, i) => i !== +b.dataset.vdel), 'Đã xóa. Các điểm treo đã gắn tên này vẫn giữ nguyên.');
+  // Điền hoặc sửa số phướn triển khai ngay trong danh sách
+  document.querySelectorAll('[data-vtarget]').forEach(inp => inp.onchange = () => {
+    const i = +inp.dataset.vtarget, n = Math.round(Number(inp.value)) || null;
+    save(S.venues.map((v, k) => k === i ? { ...v, target: n } : v), `Đã lưu số phướn triển khai của ${S.venues[i].name}: ${n || 'chưa điền'}.`);
+  });
+  // Tìm shop trong danh sách (không phân biệt hoa thường, dấu)
+  const vs = $('#vsearch');
+  const filterV = () => {
+    const q = norm(vs.value);
+    document.querySelectorAll('[data-vq]').forEach(tr => tr.style.display = !q || tr.dataset.vq.includes(q) ? '' : 'none');
+    $('#vsx').style.display = vs.value ? 'block' : 'none';
+  };
+  vs.oninput = filterV;
+  $('#vsx').onclick = () => { vs.value = ''; filterV(); vs.focus(); };
+  document.querySelectorAll('[data-vdel]').forEach(b => b.onclick = async () => {
+    const v = S.venues[+b.dataset.vdel]; if (!v) return;
+    // Khai trương xong: xóa sạch shop, điểm treo, ảnh đã gửi và nhân viên của shop (không hoàn tác được)
+    const pids = S.allPoints.filter(p => p.shop === v.name).map(p => p.id), ps = new Set(pids);
+    const wids = S.allWorkers.filter(w => S.workerShops[w.id] === v.name).map(w => w.id);
+    const paths = S.allSubs.filter(s => ps.has(s.point_id) && s.photo_path).map(s => s.photo_path);
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = `Xóa ${pids.length} điểm, ${paths.length} ảnh, ${wids.length} nhân viên. Bấm lần nữa`; return; }
+    b.disabled = true; b.textContent = 'Đang xóa...';
+    let err = null;
+    for (let i = 0; i < paths.length && !err; i += 100) err = (await sb.storage.from('photos').remove(paths.slice(i, i + 100))).error;
+    for (let i = 0; i < pids.length && !err; i += 100) err = (await sb.from('points').delete().in('id', pids.slice(i, i + 100))).error;
+    if (!err && wids.length) err = (await sb.from('workers').delete().in('id', wids)).error;
+    if (!err) { const m = { ...S.workerShops }; wids.forEach(id => delete m[id]); Object.keys(m).forEach(k => { if (m[k] === v.name) delete m[k]; });
+      err = (await sb.from('settings').upsert({ key: 'worker_shops', value: JSON.stringify(m) })).error; }
+    if (err) { flash('err', 'Xóa chưa xong: ' + err.message + '. Bấm Xóa sạch lần nữa để làm tiếp.'); await loadAll(); render(); return; }
+    if (S.myShop === v.name) { S.myShop = ''; try { localStorage.removeItem('pw_my_shop'); } catch (e) {} }
+    save(S.venues.filter((_, i) => i !== +b.dataset.vdel), `Đã xóa sạch ${v.name}: ${pids.length} điểm treo, ${paths.length} ảnh, ${wids.length} nhân viên.`);
   });
 }
 
 /* ---------- Điểm treo ---------- */
-const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 const ALIAS = { id: ['id', 'ma', 'ma_diem', 'code'], name: ['name', 'ten', 'ten_nha_thuoc', 'nha_thuoc'], address: ['address', 'dia_chi', 'diachi'],
   link: ['link', 'link_maps', 'maps', 'google_maps', 'url'], lat: ['lat', 'latitude', 'vi_do'], lng: ['lng', 'long', 'lon', 'longitude', 'kinh_do'], note: ['note', 'ghi_chu', 'vi_tri_treo', 'vi_tri'], shop: ['shop', 'cua_hang', 'dot', 'chien_dich'] };
 const hav = (a, b) => { const R = 6371000, r = x => x * Math.PI / 180;
   const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2;
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(h))); };
-const nextPointNum = () => S.points.reduce((m, p) => { const x = /^P(\d+)$/.exec(p.id); return x ? Math.max(m, +x[1]) : m; }, 0) + 1;
+const nextPointNum = () => S.allPoints.reduce((m, p) => { const x = /^P(\d+)$/.exec(p.id); return x ? Math.max(m, +x[1]) : m; }, 0) + 1;
 function parseCSV(text) {
   const first = text.split(/\r?\n/)[0] || '';
   const delim = [',', ';', '\t'].map(d => [d, first.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
@@ -328,7 +425,7 @@ function importPoints(text, defaultShop) {
     const g = k => col[k] >= 0 ? (r[col[k]] || '').trim() : '';
     let lat = parseFloat(g('lat')), lng = parseFloat(g('lng'));
     if (isNaN(lat) || isNaN(lng)) { const c = coordsFromLink(g('link')); if (c) [lat, lng] = c; }
-    const id = g('id') || 'P' + String(start + i).padStart(3, '0');
+    const id = g('id') || 'P' + (start + i);
     if (isNaN(lat) || isNaN(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) { bad.push(`${id} (${g('name')})`); return; }
     ok.push({ id, name: g('name') || id, address: g('address') || null, maps_link: g('link') || null, lat, lng, note: g('note') || null, shop: g('shop') || defaultShop || null });
   });
@@ -337,17 +434,17 @@ function importPoints(text, defaultShop) {
 // Tách danh sách vừa đọc thành điểm mới và điểm trùng (trùng mã, hoặc cùng vị trí trong ngưỡng mét),
 // so với cả các điểm đã có (mọi shop) và các điểm trong chính danh sách vừa dán.
 function analyze(text) {
-  const r = importPoints(text, $('#shop').value.trim());
+  const r = importPoints(text, pickedVenue());
   if (r.error) return r;
   const thr = Math.max(0, Number($('#dup').value) || 0);
-  const fresh = [], dupes = [], seen = S.points.slice();
+  const fresh = [], dupes = [], seen = S.allPoints.slice();
   r.ok.forEach(p => {
     const sameId = seen.find(x => x.id === p.id);
     if (sameId) { dupes.push({ p, kind: 'id', why: `trùng mã với ${sameId.id}${sameId.shop ? ' (' + sameId.shop + ')' : ''}` }); return; }
     let near = null, nd = Infinity;
     seen.forEach(x => { const d = hav(x, p); if (d < nd) { nd = d; near = x; } });
     if (near && nd <= thr) {
-      const inBatch = !S.points.includes(near);
+      const inBatch = !S.allPoints.includes(near);
       dupes.push({ p, kind: 'near', why: `cách ${Math.round(nd)} m điểm ${near.id}${near.shop ? ' (' + near.shop + ')' : ''}${inBatch ? ' trong danh sách vừa dán' : ' đã có'}` });
       return;
     }
@@ -355,32 +452,106 @@ function analyze(text) {
   });
   return { ...r, fresh, dupes };
 }
+// Nhập điểm vào đúng shop đang chọn ở ô "Shop/ Trung Tâm"
+const pickedVenue = () => S.myShop;
+// Nhân viên của shop (gắn ở tab Nhân viên): điểm nhập mới tự giao cho họ.
+// 1 người: giao hết; nhiều người: chia theo khu (sắp theo vĩ độ rồi cắt thành các khối liên tiếp).
+const shopWorkers = shop => S.allWorkers.filter(w => S.workerShops[w.id] === shop);
+const distribute = (rows, ws) => {
+  if (!ws.length) return rows;
+  if (ws.length === 1) return rows.map(p => ({ ...p, worker_id: ws[0].id }));
+  const sorted = [...rows].sort((a, b) => a.lat - b.lat), per = Math.ceil(sorted.length / ws.length);
+  return sorted.map((p, i) => ({ ...p, worker_id: ws[Math.floor(i / per)].id }));
+};
+// Giao các điểm chưa có người nhận của một shop cho nhân viên đã gắn với shop đó (gọi sau khi gắn nhân viên ở tab Nhân viên)
+async function assignFree(shop) {
+  const ws = shopWorkers(shop);
+  const free = S.allPoints.filter(p => p.shop === shop && !p.worker_id);
+  if (!ws.length || !free.length) return 0;
+  const byW = {};
+  distribute(free, ws).forEach(p => (byW[p.worker_id] = byW[p.worker_id] || []).push(p.id));
+  for (const [wid, ids] of Object.entries(byW)) {
+    for (let i = 0; i < ids.length; i += 100) {
+      const { error } = await sb.from('points').update({ worker_id: wid }).in('id', ids.slice(i, i + 100));
+      if (error) throw error;
+    }
+  }
+  return free.length;
+}
+/* ---------- Đọc file Excel + đổi link Maps rút gọn thành tọa độ ---------- */
+const csvCell = v => { const s = String(v ?? ''); return /[",;\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+// Đọc file .csv/.txt như cũ; file .xlsx/.xls thì lấy sheet đầu tiên, đổi sang dạng CSV.
+async function fileToText(f) {
+  if (!/\.xlsx?$/i.test(f.name)) return f.text();
+  if (typeof XLSX === 'undefined') throw new Error('Chưa tải được thư viện đọc Excel (kiểm tra mạng) hoặc hãy lưu file thành CSV.');
+  const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+  // Ô chèn hyperlink (chữ hiển thị khác địa chỉ thật): lấy địa chỉ thật
+  const r0 = XLSX.utils.decode_range(ws['!ref'] || 'A1').s;
+  Object.keys(ws).filter(k => k[0] !== '!').forEach(k => {
+    const c = ws[k]; if (!c.l || !c.l.Target || /^https?:/i.test(String(c.v ?? ''))) return;
+    const a = XLSX.utils.decode_cell(k); (rows[a.r - r0.r] = rows[a.r - r0.r] || [])[a.c - r0.c] = c.l.Target;
+  });
+  return rows.map(r => Array.from(r, v => csvCell(v)).join(',')).join('\n');
+}
+// Đổi 1 link rút gọn thành [lat, lng] (hoặc null nếu không đọc được); lỗi mạng/hàm thì ném lỗi
+async function resolveOne(url) {
+  const { data, error } = await sb.functions.invoke('dynamic-responder', { body: { urls: [url] } });
+  if (error || !data || !data.results) throw new Error((error && error.message) || 'không có kết quả');
+  return data.results[url] || null;
+}
+const SHORT_RE =/https?:\/\/(?:maps\.app\.goo\.gl\/|goo\.gl\/maps\/)[^\s",;]+/gi;
+// Tìm mọi link rút gọn trong ô nhập, nhờ hàm resolve-map (Supabase) đổi thành tọa độ, ghi lại vào ô nhập.
+// Trả về thông báo HTML (rỗng nếu không có link rút gọn).
+async function expandLinks() {
+  const ta = $('#csv'), found = [...new Set(ta.value.match(SHORT_RE) || [])];
+  if (!found.length) return '';
+  const box = $('#impmsg'); box.innerHTML = `<div class="msg warn">Đang đổi ${found.length} link rút gọn thành tọa độ...</div>`;
+  const got = {}; let err = '';
+  for (let i = 0; i < found.length && !err; i += 20) {
+    const { data, error } = await sb.functions.invoke('dynamic-responder', { body: { urls: found.slice(i, i + 20) } });
+    if (error || !data || !data.results) err = (error && error.message) || 'không có kết quả';
+    else Object.assign(got, data.results);
+  }
+  // %2C thay cho dấu phẩy để không làm vỡ cột CSV
+  ta.value = ta.value.replace(SHORT_RE, u => got[u] ? `https://www.google.com/maps?q=${got[u][0]}%2C${got[u][1]}` : u);
+  const ok = found.filter(u => got[u]).length, fail = found.length - ok;
+  if (err) return `<div class="msg err">Chưa đổi được link rút gọn (${esc(err)}). Hãy cài hàm <b>dynamic-responder</b> trên Supabase (xem HUONG-DAN-EXCEL.md), hoặc điền cột lat, lng.</div>`;
+  return `<div class="msg ${fail ? 'warn' : 'ok'}">Đã đổi ${ok}/${found.length} link rút gọn thành tọa độ.${fail ? ` ${fail} link không đọc được, hãy điền lat, lng cho các điểm đó.` : ''}</div>`;
+}
 function tabPoints() {
   $('#content').innerHTML = `
     <div class="card"><h2>Nhập danh sách điểm</h2>
-      <p class="muted">Dán dữ liệu hoặc chọn file CSV. Cột: <code>ma, ten, dia_chi, link_maps, lat, lng, ghi_chu</code>. Có thể bỏ lat và lng nếu link_maps là link đầy đủ chứa tọa độ. Link rút gọn (maps.app.goo.gl) cần mở ra lấy link đầy đủ, hoặc điền lat, lng.</p>
-      <div class="row" style="margin-bottom:8px">
-        <label>${VENUE_LABEL} <input id="shop" list="venuelist" placeholder="Chọn hoặc gõ tên" style="width:230px"></label><datalist id="venuelist">${S.venues.map(v => `<option value="${esc(v.name)}">`).join('')}</datalist>
-        <label>Coi là trùng nếu cách nhau ≤ <input id="dup" type="number" min="0" max="500" value="20" style="width:70px"> m</label>
-        <label><input type="checkbox" id="allowdup"> Vẫn nhập điểm trùng vị trí</label></div>
-      <textarea id="csv" placeholder="ma,ten,dia_chi,link_maps,lat,lng,ghi_chu"></textarea>
-      <div class="row" style="margin-top:8px"><input type="file" id="file" accept=".csv,.txt,text/csv">
+      <div class="row" style="margin-bottom:8px;align-items:flex-start">
+        ${S.myShop ? `<div class="vchip" id="vchip"><div id="vchipname"><div>Nhà thuốc: <b>${esc(S.myShop)}</b></div><div>Địa chỉ: ${esc(((S.venues.find(v => v.name === S.myShop) || {}).address) || '—')}</div></div></div>` : '<span class="muted">Chọn <b>Shop/ Trung Tâm</b> ở đầu trang để nhập điểm.</span>'}
+        <div class="row" style="margin-left:auto">
+          <label>Coi là trùng nếu cách nhau ≤ <input id="dup" type="number" min="0" max="500" value="20" style="width:70px"> m</label>
+          <label><input type="checkbox" id="allowdup"> Vẫn nhập điểm trùng vị trí</label></div></div>
+      ${S.myShop && !shopWorkers(S.myShop).length ? `<div class="msg warn">${esc(S.myShop)} chưa có nhân viên nên chưa nhập được điểm. Vào tab <b>Nhân viên</b>, thêm nhân viên và chọn shop này cho họ.</div>` : ''}
+      <textarea id="csv" placeholder="dia_chi,link_maps"></textarea>
+      <div class="row" style="margin-top:8px"><input type="file" id="file" accept=".xlsx,.xls,.csv,.txt,text/csv">
         <button class="ghost" id="pv">Xem trước trên bản đồ</button>
-        <button id="imp">Nhập vào hệ thống</button><button class="ghost" id="tpl">Tải file mẫu</button></div><div id="impmsg"></div><div id="pvbox"></div></div>
+        <button id="imp" ${S.myShop && shopWorkers(S.myShop).length ? '' : 'disabled'} title="${S.myShop ? (shopWorkers(S.myShop).length ? '' : 'Shop này chưa có nhân viên: vào tab Nhân viên thêm và gắn nhân viên với shop trước') : 'Chọn Shop/ Trung Tâm ở đầu trang trước'}">Nhập vào hệ thống</button><button class="ghost" id="tplx">Tải file mẫu Excel</button></div><div id="impmsg"></div><div id="pvbox"></div></div>
     <div class="card"><div class="row spread"><h2>Danh sách ${S.points.length} điểm</h2>
-      <div class="row"><button class="ghost" id="split">Chia đều điểm chưa giao</button><button class="ghost" id="exp">Xuất CSV</button><button class="bad" id="delsel" disabled>Xóa các điểm đã chọn</button></div></div>
-      <div class="tablewrap"><table><tr><th><input type="checkbox" id="selall" title="Chọn tất cả"></th><th>Mã</th><th>Shop / Trung Tâm</th><th>Nhà thuốc</th><th>Giao cho</th><th>Trạng thái</th><th>Khoảng cách</th><th></th></tr>
+      <div class="row"><button class="ghost" id="exp">Xuất CSV</button>${S.myShop && S.points.length ? '<button class="bad" id="delall">Xóa hết điểm của shop này</button>' : ''}</div></div>
+      <div class="tablewrap"><table><tr><th>Shop / Trung Tâm</th><th>Phướn</th><th>Địa chỉ</th><th>Giao cho</th><th>Trạng thái</th><th>Khoảng cách</th><th></th></tr>
       ${S.points.map(p => { const s = latestSub(p.id);
-        return `<tr><td><input type="checkbox" data-sel="${esc(p.id)}"></td><td>${esc(p.id)}</td><td>${esc(p.shop || '—')}</td><td>${esc(p.name)}<div class="muted">${esc(p.address || '')}</div></td>
-        <td><select data-asg="${esc(p.id)}"><option value="">— chưa giao —</option>${S.workers.map(w => `<option value="${w.id}" ${p.worker_id === w.id ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></td>
+        return `<tr><td>${esc(p.shop || '—')}</td><td><b>${esc(p.id)}</b></td><td>${esc(p.address || p.name)}${p.address && p.name && p.name !== p.id ? `<div class="muted">${esc(p.name)}</div>` : ''}</td>
+        <td>${p.worker_id ? `<b>${esc(workerName(p.worker_id))}</b>` : '<span class="muted">chưa có nhân viên</span>'}</td>
         <td>${chip(p.status)}</td><td>${s && s.distance_m != null ? Math.round(s.distance_m) + ' m' : '—'}</td>
-        <td><a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">Maps</a></td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">Chưa có điểm nào. Nhập danh sách ở trên.</td></tr>'}
+        <td style="white-space:nowrap"><a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">Maps</a> <button class="ghost" data-delp="${esc(p.id)}" style="padding:3px 8px;font-size:12px">Xóa</button></td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">Chưa có điểm nào. Nhập danh sách ở trên.</td></tr>'}
       </table></div></div>`;
-  $('#file').onchange = async e => { const f = e.target.files[0]; if (f) $('#csv').value = await f.text(); };
-  $('#pv').onclick = () => {
+  $('#file').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { $('#csv').value = await fileToText(f); } catch (err) { $('#impmsg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; return; }
+    $('#impmsg').innerHTML = await expandLinks();
+  };
+  $('#pv').onclick = async () => {
+    const note = await expandLinks();
     const r = analyze($('#csv').value), box = $('#impmsg');
-    if (r.error) { box.innerHTML = `<div class="msg err">${esc(r.error)}</div>`; $('#pvbox').innerHTML = ''; return; }
-    box.innerHTML = `<div class="msg ok">${r.fresh.length} điểm mới (xanh dương).</div>` +
+    if (r.error) { box.innerHTML = note + `<div class="msg err">${esc(r.error)}</div>`; $('#pvbox').innerHTML = ''; return; }
+    box.innerHTML = note + `<div class="msg ok">${r.fresh.length} điểm mới (xanh dương).</div>` +
       (r.dupes.length ? `<div class="msg warn">${r.dupes.length} điểm trùng (đỏ), mặc định sẽ không nhập:<br>${r.dupes.map(d => esc(d.p.id + ' ' + d.p.name + ': ' + d.why)).join('<br>')}</div>` : '') +
       (r.bad.length ? `<div class="msg err">Thiếu tọa độ ${r.bad.length} điểm (cần link đầy đủ hoặc điền lat, lng): ${esc(r.bad.join(', '))}</div>` : '');
     if (map) { map.remove(); map = null; }
@@ -397,50 +568,49 @@ function tabPoints() {
     r.dupes.forEach(d => mk(d.p, '#dc2626', 'Trùng'));
     map.fitBounds(all.map(p => [p.lat, p.lng]), { padding: [30, 30] });
   };
-  $('#tpl').onclick = () => download('mau-diem-treo.csv', '﻿ma,ten,dia_chi,link_maps,lat,lng,ghi_chu\nP001,Nhà thuốc A,"12 Lê Lợi, Q1","https://www.google.com/maps/@10.77,106.70,17z",,,Treo cột điện trước nhà\nP002,Nhà thuốc B,"45 Hai Bà Trưng",,10.7801,106.6955,Mặt tiền\n');
+  $('#tplx').onclick = () => {
+    if (typeof XLSX === 'undefined') { $('#impmsg').innerHTML = '<div class="msg err">Chưa tải được thư viện Excel, hãy thử lại khi có mạng.</div>'; return; }
+    const ws = XLSX.utils.aoa_to_sheet([['dia_chi', 'link_maps'],
+      ['12 Lê Lợi, Q1', 'https://maps.app.goo.gl/aChVFewvREDVXNDf6'],
+      ['117 Phan Đình Phùng, Vinh', 'https://maps.app.goo.gl/5ybBPPnMcACSxZeSA']]);
+    ws['!cols'] = [40, 60].map(wch => ({ wch }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Diem treo'); XLSX.writeFile(wb, 'mau-diem-treo.xlsx');
+  };
   $('#imp').onclick = async () => {
-    const r = analyze($('#csv').value);
     const box = $('#impmsg');
+    if (!pickedVenue()) { box.innerHTML = '<div class="msg err">Hãy tick chọn Shop / Trung Tâm trước khi nhập.</div>'; return; }
+    if (!shopWorkers(pickedVenue()).length) { box.innerHTML = `<div class="msg err">${esc(pickedVenue())} chưa có nhân viên. Vào tab <b>Nhân viên</b>, thêm nhân viên và chọn shop này cho họ, rồi quay lại nhập điểm.</div>`; return; }
+    box.innerHTML = await expandLinks();
+    const r = analyze($('#csv').value);
     if (r.error) { box.innerHTML = `<div class="msg err">${esc(r.error)}</div>`; return; }
     // Điểm trùng mã luôn bị bỏ (tránh ghi đè điểm cũ). Điểm trùng vị trí chỉ nhập khi bạn tích cho phép.
     const extra = $('#allowdup').checked ? r.dupes.filter(d => d.kind === 'near').map(d => d.p) : [];
-    const rows = [...r.fresh, ...extra];
+    const ws = shopWorkers(pickedVenue());
+    const rows = distribute([...r.fresh, ...extra], ws);
     if (!rows.length) { box.innerHTML = `<div class="msg err">Không có điểm mới để nhập. ${r.dupes.length} điểm trùng, ${r.bad.length} điểm thiếu tọa độ. Bấm Xem trước để xem chi tiết.</div>`; return; }
     const { error } = await sb.from('points').insert(rows);
     if (error) { box.innerHTML = `<div class="msg err">${esc(error.message)}${/shop/.test(error.message) ? ' (cần chạy file nang-cap-shop.sql trong Supabase)' : ''}</div>`; return; }
     const skipped = r.dupes.length - extra.length;
-    flash(r.bad.length || skipped ? 'warn' : 'ok', `Đã nhập ${rows.length} điểm.` + (skipped ? ` Bỏ qua ${skipped} điểm trùng.` : '') + (r.bad.length ? ` Bỏ qua ${r.bad.length} điểm thiếu tọa độ: ${r.bad.join(', ')}` : ''));
+    flash(r.bad.length || skipped ? 'warn' : 'ok', `Đã nhập ${rows.length} điểm` + (ws.length ? ` và giao cho ${ws.map(w => w.name).join(', ')}.` : '. Shop này chưa có nhân viên nên điểm chưa giao (thêm nhân viên cho shop ở tab Nhân viên).') + (skipped ? ` Bỏ qua ${skipped} điểm trùng.` : '') + (r.bad.length ? ` Bỏ qua ${r.bad.length} điểm thiếu tọa độ: ${r.bad.join(', ')}` : ''));
     await loadAll(); render();
-  };
-  document.querySelectorAll('[data-asg]').forEach(sel => sel.onchange = async () => {
-    const { error } = await sb.from('points').update({ worker_id: sel.value || null }).eq('id', sel.dataset.asg);
-    if (error) alert(error.message); else { const p = S.points.find(x => x.id === sel.dataset.asg); p.worker_id = sel.value || null; }
-  });
-  $('#split').onclick = async () => {
-    if (!S.workers.length) { flash('err', 'Hãy thêm nhân viên trước.'); return render(); }
-    const free = S.points.filter(p => !p.worker_id);
-    if (!free.length) { flash('warn', 'Không còn điểm chưa giao.'); return render(); }
-    // Sắp theo vĩ độ rồi chia thành các khối liên tiếp để mỗi người đi một khu gần nhau
-    free.sort((a, b) => a.lat - b.lat);
-    const n = S.workers.length, per = Math.ceil(free.length / n);
-    for (let i = 0; i < n; i++) {
-      const ids = free.slice(i * per, (i + 1) * per).map(p => p.id);
-      if (ids.length) await sb.from('points').update({ worker_id: S.workers[i].id }).in('id', ids);
-    }
-    flash('ok', `Đã chia ${free.length} điểm cho ${n} nhân viên theo từng khu.`); await loadAll(); render();
   };
   $('#exp').onclick = exportCSV;
-  const sels = () => [...document.querySelectorAll('[data-sel]:checked')].map(c => c.dataset.sel);
-  const upd = () => { const n = sels().length; const b = $('#delsel'); b.disabled = !n; b.textContent = n ? `Xóa ${n} điểm đã chọn` : 'Xóa các điểm đã chọn'; b.dataset.sure = ''; };
-  document.querySelectorAll('[data-sel]').forEach(c => c.onchange = upd);
-  $('#selall').onchange = e => { document.querySelectorAll('[data-sel]').forEach(c => c.checked = e.target.checked); upd(); };
-  $('#delsel').onclick = async () => {
-    const ids = sels(); if (!ids.length) return;
-    const b = $('#delsel');
-    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = `Bấm lần nữa để xóa ${ids.length} điểm`; return; }
-    const { error } = await sb.from('points').delete().in('id', ids);
+  // Xóa từng điểm (bấm hai lần để xác nhận)
+  const delPoints = async ids => {
+    let error = null;
+    for (let i = 0; i < ids.length && !error; i += 100) error = (await sb.from('points').delete().in('id', ids.slice(i, i + 100))).error;
     flash(error ? 'err' : 'ok', error ? 'Xóa thất bại: ' + error.message : `Đã xóa ${ids.length} điểm (cùng ảnh đã gửi của các điểm đó).`);
     await loadAll(); render();
+  };
+  document.querySelectorAll('[data-delp]').forEach(b => b.onclick = () => {
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Bấm lần nữa'; return; }
+    delPoints([b.dataset.delp]);
+  });
+  // Xóa hết điểm của shop đang chọn (chỉ hiện khi đã chọn Shop/ Trung Tâm)
+  if ($('#delall')) $('#delall').onclick = () => {
+    const b = $('#delall');
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = `Bấm lần nữa để xóa ${S.points.length} điểm của ${S.myShop}`; return; }
+    delPoints(S.points.map(p => p.id));
   };
 }
 function download(name, text) {
@@ -448,29 +618,52 @@ function download(name, text) {
 }
 function exportCSV() {
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const rows = [['ma', 'ten', 'dia_chi', 'nhan_vien', 'trang_thai', 'gio_chup', 'khoang_cach_m', 'gps_sai_so_m', 'trong_ban_kinh', 'duong_dan_anh']];
+  const rows = [['shop', 'ma', 'ten', 'dia_chi', 'nhan_vien', 'trang_thai', 'gio_chup', 'khoang_cach_m', 'gps_sai_so_m', 'trong_ban_kinh', 'duong_dan_anh']];
   S.points.forEach(p => { const s = latestSub(p.id);
-    rows.push([p.id, p.name, p.address, workerName(p.worker_id), STATUS[p.status][0], s ? new Date(s.taken_at).toLocaleString('vi-VN') : '', s && s.distance_m != null ? Math.round(s.distance_m) : '', s && s.accuracy_m != null ? Math.round(s.accuracy_m) : '', s ? (s.in_range ? 'Có' : 'Không') : '', s ? s.photo_path : '']); });
+    rows.push([p.shop, p.id, p.name, p.address, workerName(p.worker_id), STATUS[p.status][0], s ? new Date(s.taken_at).toLocaleString('vi-VN') : '', s && s.distance_m != null ? Math.round(s.distance_m) : '', s && s.accuracy_m != null ? Math.round(s.accuracy_m) : '', s ? (s.in_range ? 'Có' : 'Không') : '', s ? s.photo_path : '']); });
   download('bao-cao-treo-phuon.csv', '﻿' + rows.map(r => r.map(q).join(',')).join('\n'));
 }
 
 /* ---------- Nhân viên ---------- */
 const CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => CHARS[b % CHARS.length]).join('');
+const shopNames = () => [...new Set([...S.venues.map(v => v.name), ...S.allPoints.map(p => p.shop)].filter(Boolean))];
 function tabWorkers() {
   const base = location.href.replace(/admin\.html.*$/, '');
   $('#content').innerHTML = `
     <div class="card"><h2>Thêm nhân viên treo</h2><div class="row">
-      <input id="wn" placeholder="Họ tên"><input id="wp" placeholder="Số điện thoại (không bắt buộc)"><button id="add">Thêm và tạo mã</button></div></div>
-    <div class="card"><h2>Nhân viên</h2><p class="muted">Gửi cho mỗi người link <code>${esc(base)}</code> và mã đăng nhập của họ.</p>
-      <div class="tablewrap"><table><tr><th>Tên</th><th>SĐT</th><th>Mã đăng nhập</th><th>Số điểm</th><th></th></tr>
-      ${S.workers.map(w => `<tr><td>${esc(w.name)}</td><td>${esc(w.phone || '')}</td><td><code>${esc(w.code)}</code></td>
-        <td>${S.points.filter(p => p.worker_id === w.id).length}</td><td><button class="ghost" data-del="${w.id}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Chưa có nhân viên.</td></tr>'}
+      <label><b>Shop</b> <select id="wshop"><option value="">— chưa gắn shop —</option>${shopNames().filter(s => !shopWorkers(s)[0]).map(s => `<option value="${esc(s)}" ${s === S.myShop ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
+      <span class="muted" id="wshopaddr" style="max-width:360px">${S.myShop && venueAddr(S.myShop) ? 'Địa chỉ: ' + esc(venueAddr(S.myShop)) : ''}</span>
+      <input id="wn" placeholder="Họ tên"><input id="wp" placeholder="Số điện thoại"><button id="add">Thêm và tạo mã</button></div></div>
+    <div class="card"><h2>Nhân viên</h2><p class="muted">Gửi cho mỗi người link <code data-copy="${esc(base)}" title="Bấm đúp để sao chép" style="cursor:copy">${esc(base)}</code> và mã đăng nhập của họ. <span class="muted">(bấm đúp chuột vào link hoặc mã để sao chép)</span></p>
+      <div class="tablewrap"><table><tr><th>Shop</th><th>Tên</th><th>SĐT</th><th>Mã đăng nhập</th><th>Số điểm</th><th></th></tr>
+      ${S.workers.map(w => `<tr>
+        <td>${S.workerShops[w.id] ? `<b>${esc(S.workerShops[w.id])}</b>` : `<select data-wshop="${w.id}"><option value="">— chưa gắn —</option>${shopNames().filter(s => !shopWorkers(s)[0]).map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select>`}</td>
+        <td>${esc(w.name)}</td><td>${esc(w.phone || '')}</td><td><code data-copy="${esc(w.code)}" title="Bấm đúp để sao chép" style="cursor:copy">${esc(w.code)}</code></td>
+        <td>${S.points.filter(p => p.worker_id === w.id).length}</td><td><button class="ghost" data-del="${w.id}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">Chưa có nhân viên.</td></tr>'}
       </table></div></div>`;
+  $('#wshop').onchange = () => { const a = venueAddr($('#wshop').value); $('#wshopaddr').textContent = a ? 'Địa chỉ: ' + a : ''; };
+  const saveShops = async m => (await sb.from('settings').upsert({ key: 'worker_shops', value: JSON.stringify(m) })).error;
+  // Đổi shop của một nhân viên ngay trong bảng
+  document.querySelectorAll('[data-wshop]').forEach(sel => sel.onchange = async () => {
+    const had = sel.value && shopWorkers(sel.value)[0];
+    if (had) { flash('err', `${sel.value} đã có nhân viên ${had.name}. Mỗi shop chỉ có một nhân viên.`); return render(); }
+    const m = { ...S.workerShops }; if (sel.value) m[sel.dataset.wshop] = sel.value; else delete m[sel.dataset.wshop];
+    let error = await saveShops(m), n = 0;
+    if (!error) { await loadAll(); try { n = await assignFree(sel.value); } catch (e) { error = e; } }
+    flash(error ? 'err' : 'ok', error ? error.message : `Đã gắn nhân viên vào ${sel.value}` + (n ? ` và giao ${n} điểm chưa giao.` : '.')); await loadAll(); render();
+  });
   $('#add').onclick = async () => {
     const name = $('#wn').value.trim(); if (!name) return;
-    const { error } = await sb.from('workers').insert({ name, phone: $('#wp').value.trim() || null, code: newCode() });
-    flash(error ? 'err' : 'ok', error ? error.message : `Đã thêm ${name}.`); await loadAll(); render();
+    const had = $('#wshop').value && shopWorkers($('#wshop').value)[0];
+    if (had) { flash('err', `${$('#wshop').value} đã có nhân viên ${had.name}. Mỗi shop chỉ có một nhân viên.`); return render(); }
+    const ins = await sb.from('workers').insert({ name, phone: $('#wp').value.trim() || null, code: newCode() }).select().single();
+    let error = ins.error;
+    const shop = $('#wshop').value;
+    if (!error && shop && ins.data) error = await saveShops({ ...S.workerShops, [ins.data.id]: shop }); // gắn người treo với shop đã chọn
+    let n = 0;
+    if (!error && shop) { await loadAll(); try { n = await assignFree(shop); } catch (e) { error = e; } } // giao các điểm chưa giao của shop cho nhân viên
+    flash(error ? 'err' : 'ok', error ? error.message : `Đã thêm ${name}${shop ? ' vào ' + shop : ''}` + (n ? ` và giao ${n} điểm chưa giao.` : '.')); await loadAll(); render();
   };
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Bấm lần nữa để xóa'; return; }
