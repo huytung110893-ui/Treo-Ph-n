@@ -126,7 +126,7 @@ function renderList() {
   const done = all.filter(p => !isTodo(p)).length;
   const sel = MODES.find(m => m[0] === mode) || MODES[0];
   // Trong mọi chế độ đều xếp điểm gần bạn nhất lên đầu (chưa có GPS thì xếp theo mã)
-  const pts = all.filter(sel[2]).sort((a, b) => ((distTo(a) ?? 1e12) - (distTo(b) ?? 1e12)) || a.id.localeCompare(b.id));
+  const pts = all.filter(sel[2]).sort((a, b) => ((distTo(a) ?? 1e12) - (distTo(b) ?? 1e12)) || a.id.localeCompare(b.id, undefined, { numeric: true }));
   $('#app').innerHTML = `
     <div class="top"><div><h1>Xin chào, ${esc(data.worker.name)}</h1>
       <div class="muted">Đã treo ${done}/${all.length} điểm · bán kính hợp lệ ${data.radius_m} m</div></div>
@@ -138,7 +138,7 @@ function renderList() {
     ${pts.map(p => {
       const [label, cls] = STATUS[p.status] || STATUS.pending;
       return `<div class="card" data-id="${esc(p.id)}">
-        <div class="row spread"><h2>${esc(p.id)} · ${esc(p.name)}</h2><span class="chip ${cls}">${label}</span></div>
+        <div class="row spread"><h2>${esc(p.id)}${p.name && p.name !== p.id ? ' · ' + esc(p.name) : ''}</h2><span class="chip ${cls}">${label}</span></div>
         <div class="muted">${esc(p.address || '')}</div>
         ${p.note ? `<div class="muted">Vị trí treo: ${esc(p.note)}</div>` : ''}
         ${p.status === 'rejected' && p.review_note ? `<div class="alert err">Lý do từ chối: ${esc(p.review_note)}</div>` : ''}
@@ -164,7 +164,7 @@ function openCapture(id) {
     <div class="top"><button class="ghost" id="back">← Danh sách</button>
       <a class="btn ghost" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${current.lat},${current.lng}">Dẫn đường</a></div>
     <div class="card">
-      <h2>${esc(current.id)} · ${esc(current.name)}</h2>
+      <h2>${esc(current.id)}${current.name && current.name !== current.id ? ' · ' + esc(current.name) : ''}</h2>
       <div class="muted">${esc(current.address || '')}</div>
       ${current.note ? `<div class="muted">Vị trí treo: ${esc(current.note)}</div>` : ''}
     </div>
@@ -237,7 +237,7 @@ async function onPhoto(ev) {
     const fs = Math.max(16, Math.round(w / 34)), pad = Math.round(fs * .5);
     const now = new Date();
     const lines = [
-      `${current.id} · ${current.name}`,
+      current.name && current.name !== current.id ? `${current.id} · ${current.name}` : current.id,
       `${snap.lat.toFixed(6)}, ${snap.lng.toFixed(6)} (±${Math.round(snap.acc)} m) · cách điểm ${Math.round(d)} m`,
       now.toLocaleString('vi-VN')
     ];
