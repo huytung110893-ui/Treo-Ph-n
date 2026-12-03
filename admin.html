@@ -501,7 +501,9 @@ async function fileToText(f) {
 async function resolveOne(url) {
   const { data, error } = await sb.functions.invoke('dynamic-responder', { body: { urls: [url] } });
   if (error || !data || !data.results) throw new Error((error && error.message) || 'không có kết quả');
-  return data.results[url] || null;
+  if (data.results[url]) return data.results[url];
+  const d = data.debug && data.debug[url];
+  throw new Error('không tìm thấy tọa độ trong Việt Nam' + (d ? '. Chi tiết: ' + JSON.stringify(d) : ''));
 }
 const SHORT_RE =/https?:\/\/(?:maps\.app\.goo\.gl\/|goo\.gl\/maps\/)[^\s",;]+/gi;
 // Tìm mọi link rút gọn trong ô nhập, nhờ hàm resolve-map (Supabase) đổi thành tọa độ, ghi lại vào ô nhập.
@@ -510,17 +512,17 @@ async function expandLinks() {
   const ta = $('#csv'), found = [...new Set(ta.value.match(SHORT_RE) || [])];
   if (!found.length) return '';
   const box = $('#impmsg'); box.innerHTML = `<div class="msg warn">Đang đổi ${found.length} link rút gọn thành tọa độ...</div>`;
-  const got = {}; let err = '';
+  const got = {}, dbg = {}; let err = '';
   for (let i = 0; i < found.length && !err; i += 20) {
     const { data, error } = await sb.functions.invoke('dynamic-responder', { body: { urls: found.slice(i, i + 20) } });
     if (error || !data || !data.results) err = (error && error.message) || 'không có kết quả';
-    else Object.assign(got, data.results);
+    else { Object.assign(got, data.results); Object.assign(dbg, data.debug || {}); }
   }
   // %2C thay cho dấu phẩy để không làm vỡ cột CSV
   ta.value = ta.value.replace(SHORT_RE, u => got[u] ? `https://www.google.com/maps?q=${got[u][0]}%2C${got[u][1]}` : u);
   const ok = found.filter(u => got[u]).length, fail = found.length - ok;
   if (err) return `<div class="msg err">Chưa đổi được link rút gọn (${esc(err)}). Hãy cài hàm <b>dynamic-responder</b> trên Supabase (xem HUONG-DAN-EXCEL.md), hoặc điền cột lat, lng.</div>`;
-  return `<div class="msg ${fail ? 'warn' : 'ok'}">Đã đổi ${ok}/${found.length} link rút gọn thành tọa độ.${fail ? ` ${fail} link không đọc được, hãy điền lat, lng cho các điểm đó.` : ''}</div>`;
+  return `<div class="msg ${fail ? 'warn' : 'ok'}">Đã đổi ${ok}/${found.length} link rút gọn thành tọa độ.${fail ? ` ${fail} link không đọc được, hãy điền lat, lng cho các điểm đó.` : ''}${fail && Object.keys(dbg).length ? `<div class="muted">Chi tiết (gửi cho người hỗ trợ nếu cần): ${esc(JSON.stringify(Object.values(dbg)[0]))}</div>` : ''}</div>`;
 }
 function tabPoints() {
   $('#content').innerHTML = `
