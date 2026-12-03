@@ -139,7 +139,6 @@ function render() {
   $('#app').innerHTML = `
     <div class="row spread"><h1>Quản lý treo phướn</h1>
       <div class="row"><label><b>Shop/ Trung Tâm</b> <select id="myshop"><option value="">Tất cả shop</option>${[...new Set([...S.venues.map(v => v.name), ...S.allPoints.map(p => p.shop)].filter(Boolean))].map(s => `<option value="${esc(s)}" ${s === S.myShop ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
-        ${S.myShop && venueAddr(S.myShop) ? `<span class="muted" id="myaddr" style="max-width:340px">Địa chỉ: ${esc(venueAddr(S.myShop))}</span>` : ''}
         <button class="ghost" id="refresh">Tải lại</button><button class="ghost" id="out">Đăng xuất</button></div></div>
     <div class="tabs">${TABS.map(([k, l]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-tab="${k}">${l}${k === 'review' && pendingReview ? ` (${pendingReview})` : ''}</button>`).join('')}</div>
     ${S.flash ? `<div class="msg ${S.flash.t}">${esc(S.flash.m)}</div>` : ''}
@@ -322,10 +321,10 @@ function tabVenues() {
     <div class="card"><div class="row spread"><h2>Danh sách (${S.venues.length})</h2>
       <div class="vbox" style="width:320px"><span>🔍</span><input id="vsearch" placeholder="Tìm shop theo tên hoặc địa chỉ..." autocomplete="off"><button type="button" id="vsx" title="Xóa chữ đang gõ">✕</button></div></div>
       <div class="tablewrap"><table>
-      <tr><th>Tên</th><th>Địa chỉ</th><th>Số phướn triển khai</th><th>Số điểm treo</th><th>Maps</th><th></th></tr>
+      <tr><th>Tên</th><th>Địa chỉ</th><th>Số phướn triển khai</th><th>Số điểm treo</th><th>Tọa độ / Maps</th><th></th></tr>
       ${S.venues.map((v, i) => `<tr data-vq="${esc(norm(v.name + ' ' + (v.address || '')))}"><td><b>${esc(v.name)}</b></td><td>${esc(v.address || '')}</td>
         <td><input type="number" min="0" data-vtarget="${i}" value="${v.target || ''}" placeholder="Điền số" style="width:100px"></td><td>${S.allPoints.filter(p => p.shop === v.name).length}</td>
-        <td><a href="${esc(v.link || 'https://www.google.com/maps/search/?api=1&query=' + v.lat + ',' + v.lng)}" target="_blank" rel="noopener">Mở</a></td>
+        <td><div class="muted">${v.lat != null ? Number(v.lat).toFixed(5) + ', ' + Number(v.lng).toFixed(5) : ''}${v.lat != null && !inVN(v.lat, v.lng) ? ' <span class="flag">ngoài Việt Nam, hãy xóa và thêm lại</span>' : ''}</div><a href="${esc(v.link || 'https://www.google.com/maps/search/?api=1&query=' + v.lat + ',' + v.lng)}" target="_blank" rel="noopener">Mở</a></td>
         <td><button class="bad" data-vdel="${i}" title="Xóa shop cùng toàn bộ điểm treo, ảnh và nhân viên của shop">Xóa sạch</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">Chưa có shop hoặc trung tâm nào.</td></tr>'}
     </table></div></div>`;
   const save = async (list, okMsg) => {
@@ -345,7 +344,8 @@ function tabVenues() {
       msg.innerHTML = '<div class="msg warn">Đang đổi link rút gọn thành tọa độ...</div>';
       try { const c = await resolveOne(link); if (c) [lat, lng] = c; } catch (e) { msg.innerHTML = `<div class="msg err">Chưa đổi được link rút gọn (${esc(e.message)}). Hãy điền vĩ độ và kinh độ.</div>`; return; }
     }
-    if (isNaN(lat) || isNaN(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) { msg.innerHTML = '<div class="msg err">Không đọc được tọa độ từ link. Dán link Google Maps (đầy đủ hoặc rút gọn) hoặc điền vĩ độ và kinh độ.</div>'; return; }
+    if (isNaN(lat) || isNaN(lng)) { msg.innerHTML = '<div class="msg err">Không đọc được tọa độ từ link. Dán link Google Maps (đầy đủ hoặc rút gọn) hoặc điền vĩ độ và kinh độ.</div>'; return; }
+    if (!inVN(lat, lng)) { msg.innerHTML = `<div class="msg err">Tọa độ ${lat}, ${lng} nằm ngoài Việt Nam, có thể bị sai hoặc điền ngược vĩ độ và kinh độ. Vĩ độ khoảng 8 đến 24, kinh độ khoảng 102 đến 110. Kiểm tra lại link hoặc hai số này.</div>`; return; }
     save([...S.venues, { name, address: $('#va').value.trim() || null, link: link || null, lat, lng, target }], `Đã thêm ${name}. Số phướn triển khai: ${target}.`);
   };
   // Điền hoặc sửa số phướn triển khai ngay trong danh sách
@@ -405,6 +405,8 @@ function parseCSV(text) {
   if (cur || row.length) { row.push(cur); rows.push(row); }
   return rows.filter(r => r.some(x => x.trim()));
 }
+// Tọa độ phải nằm trong Việt Nam (chặn điền sai hoặc ngược vĩ độ và kinh độ)
+const inVN = (lat, lng) => lat >= 8 && lat <= 24.5 && lng >= 102 && lng <= 110.5;
 function coordsFromLink(u) {
   if (!u) return null;
   const pats = [/@(-?\d+\.\d+),(-?\d+\.\d+)/, /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/, /[?&](?:q|query|ll|destination|center)=(-?\d+\.\d+)(?:,|%2C)(-?\d+\.\d+)/];
@@ -426,7 +428,7 @@ function importPoints(text, defaultShop) {
     let lat = parseFloat(g('lat')), lng = parseFloat(g('lng'));
     if (isNaN(lat) || isNaN(lng)) { const c = coordsFromLink(g('link')); if (c) [lat, lng] = c; }
     const id = g('id') || 'P' + (start + i);
-    if (isNaN(lat) || isNaN(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) { bad.push(`${id} (${g('name')})`); return; }
+    if (isNaN(lat) || isNaN(lng) || !inVN(lat, lng)) { bad.push(`${id} (${g('name')})`); return; }
     ok.push({ id, name: g('name') || id, address: g('address') || null, maps_link: g('link') || null, lat, lng, note: g('note') || null, shop: g('shop') || defaultShop || null });
   });
   return { ok, bad };
@@ -553,7 +555,7 @@ function tabPoints() {
     if (r.error) { box.innerHTML = note + `<div class="msg err">${esc(r.error)}</div>`; $('#pvbox').innerHTML = ''; return; }
     box.innerHTML = note + `<div class="msg ok">${r.fresh.length} điểm mới (xanh dương).</div>` +
       (r.dupes.length ? `<div class="msg warn">${r.dupes.length} điểm trùng (đỏ), mặc định sẽ không nhập:<br>${r.dupes.map(d => esc(d.p.id + ' ' + d.p.name + ': ' + d.why)).join('<br>')}</div>` : '') +
-      (r.bad.length ? `<div class="msg err">Thiếu tọa độ ${r.bad.length} điểm (cần link đầy đủ hoặc điền lat, lng): ${esc(r.bad.join(', '))}</div>` : '');
+      (r.bad.length ? `<div class="msg err">Thiếu hoặc sai tọa độ ${r.bad.length} điểm (cần link Maps hoặc điền lat, lng, phải nằm trong Việt Nam): ${esc(r.bad.join(', '))}</div>` : '');
     if (map) { map.remove(); map = null; }
     $('#pvbox').innerHTML = '<div id="map" style="height:440px;margin-top:8px"></div>';
     const all = [...S.points, ...r.fresh, ...r.dupes.map(d => d.p)];
@@ -587,11 +589,11 @@ function tabPoints() {
     const extra = $('#allowdup').checked ? r.dupes.filter(d => d.kind === 'near').map(d => d.p) : [];
     const ws = shopWorkers(pickedVenue());
     const rows = distribute([...r.fresh, ...extra], ws);
-    if (!rows.length) { box.innerHTML = `<div class="msg err">Không có điểm mới để nhập. ${r.dupes.length} điểm trùng, ${r.bad.length} điểm thiếu tọa độ. Bấm Xem trước để xem chi tiết.</div>`; return; }
+    if (!rows.length) { box.innerHTML = `<div class="msg err">Không có điểm mới để nhập. ${r.dupes.length} điểm trùng, ${r.bad.length} điểm thiếu hoặc sai tọa độ. Bấm Xem trước để xem chi tiết.</div>`; return; }
     const { error } = await sb.from('points').insert(rows);
     if (error) { box.innerHTML = `<div class="msg err">${esc(error.message)}${/shop/.test(error.message) ? ' (cần chạy file nang-cap-shop.sql trong Supabase)' : ''}</div>`; return; }
     const skipped = r.dupes.length - extra.length;
-    flash(r.bad.length || skipped ? 'warn' : 'ok', `Đã nhập ${rows.length} điểm` + (ws.length ? ` và giao cho ${ws.map(w => w.name).join(', ')}.` : '. Shop này chưa có nhân viên nên điểm chưa giao (thêm nhân viên cho shop ở tab Nhân viên).') + (skipped ? ` Bỏ qua ${skipped} điểm trùng.` : '') + (r.bad.length ? ` Bỏ qua ${r.bad.length} điểm thiếu tọa độ: ${r.bad.join(', ')}` : ''));
+    flash(r.bad.length || skipped ? 'warn' : 'ok', `Đã nhập ${rows.length} điểm` + (ws.length ? ` và giao cho ${ws.map(w => w.name).join(', ')}.` : '. Shop này chưa có nhân viên nên điểm chưa giao (thêm nhân viên cho shop ở tab Nhân viên).') + (skipped ? ` Bỏ qua ${skipped} điểm trùng.` : '') + (r.bad.length ? ` Bỏ qua ${r.bad.length} điểm thiếu hoặc sai tọa độ: ${r.bad.join(', ')}` : ''));
     await loadAll(); render();
   };
   $('#exp').onclick = exportCSV;
@@ -638,7 +640,7 @@ function tabWorkers() {
     <div class="card"><h2>Nhân viên</h2><p class="muted">Gửi cho mỗi người link <code data-copy="${esc(base)}" title="Bấm đúp để sao chép" style="cursor:copy">${esc(base)}</code> và mã đăng nhập của họ. <span class="muted">(bấm đúp chuột vào link hoặc mã để sao chép)</span></p>
       <div class="tablewrap"><table><tr><th>Shop</th><th>Tên</th><th>SĐT</th><th>Mã đăng nhập</th><th>Số điểm</th><th></th></tr>
       ${S.workers.map(w => `<tr>
-        <td>${S.workerShops[w.id] ? `<b>${esc(S.workerShops[w.id])}</b>` : `<select data-wshop="${w.id}"><option value="">— chưa gắn —</option>${shopNames().filter(s => !shopWorkers(s)[0]).map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select>`}</td>
+        <td>${S.workerShops[w.id] ? `<b>${esc(S.workerShops[w.id])}</b>${venueAddr(S.workerShops[w.id]) ? `<div class="muted">${esc(venueAddr(S.workerShops[w.id]))}</div>` : ''}` : `<select data-wshop="${w.id}"><option value="">— chưa gắn —</option>${shopNames().filter(s => !shopWorkers(s)[0]).map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select>`}</td>
         <td>${esc(w.name)}</td><td>${esc(w.phone || '')}</td><td><code data-copy="${esc(w.code)}" title="Bấm đúp để sao chép" style="cursor:copy">${esc(w.code)}</code></td>
         <td>${S.points.filter(p => p.worker_id === w.id).length}</td><td><button class="ghost" data-del="${w.id}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">Chưa có nhân viên.</td></tr>'}
       </table></div></div>`;
