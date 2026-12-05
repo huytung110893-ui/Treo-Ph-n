@@ -300,7 +300,9 @@ function tabMap() {
 /* ---------- Duyệt ảnh ---------- */
 async function tabReview() {
   const list = S.subs.filter(s => S.filter === 'all' || s.review === S.filter);
-  $('#content').innerHTML = `<div class="row" style="margin-bottom:8px"><label>Hiển thị
+  const shopOf = s => ((S.points.find(x => x.id === s.point_id) || {}).shop) || "Chưa gắn shop";
+  const nShops = new Set(list.map(shopOf)).size;
+  $('#content').innerHTML = (!S.myShop && nShops > 1 ? `<div class="msg warn" style="margin-bottom:8px">Bạn đang xem ảnh của nhiều shop (${nShops} shop). Hãy chọn một shop ở đầu trang trước khi duyệt hàng loạt.</div>` : '') + `<div class="row" style="margin-bottom:8px"><label>Hiển thị
     <select id="flt">${[['pending', 'Chờ duyệt'], ['rejected', 'Đã từ chối'], ['approved', 'Đã duyệt'], ['all', 'Tất cả']].map(([k, l]) => `<option value="${k}" ${S.filter === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <span class="muted">${list.length} ảnh</span>
     ${S.filter === 'pending' && list.length ? `<label><input type="checkbox" id="selall"> Chọn tất cả</label><button id="bulkok" disabled>Duyệt các ảnh đã chọn (0)</button>` : ''}</div><div class="grid" id="subs">${list.length ? '' : '<div class="muted">Không có ảnh nào.</div>'}</div>`;
@@ -315,7 +317,8 @@ async function tabReview() {
     return `<div class="card sub" data-sub="${s.id}" style="margin:0">
       ${urlMap[s.photo_path] ? `<a href="${esc(urlMap[s.photo_path])}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(urlMap[s.photo_path])}" alt=""></a>` : '<div class="muted">Không tải được ảnh</div>'}
       <div class="row spread" style="margin-top:8px"><b>${esc(s.point_id)} · ${esc(p.name || '')}</b>${chip(s.review === 'pending' ? 'submitted' : s.review)}</div>
-      <div class="muted">${esc(workerName(s.worker_id))} · ${new Date(s.taken_at).toLocaleString('vi-VN')}</div>
+      <div><b>Shop:</b> ${esc(shopOf(s))}</div>
+      <div class="muted">${esc(workerName(s.worker_id))} ·${new Date(s.taken_at).toLocaleString('vi-VN')}</div>
       <div>Cách điểm Maps: <span class="${s.in_range ? 'okc' : 'flag'}">${d}</span> · GPS ±${s.accuracy_m == null ? '?' : Math.round(s.accuracy_m)} m</div>
       <div class="muted"><a href="https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lng}" target="_blank" rel="noopener">Vị trí chụp</a> ·
         <a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">Điểm yêu cầu</a></div>
@@ -339,7 +342,8 @@ async function tabReview() {
     all.onchange = () => { sels.forEach(c => c.checked = all.checked); sync(); };
     bulk.onclick = async () => {
       const ids = picked(); if (!ids.length) return;
-      if (bulk.dataset.sure !== '1') { bulk.dataset.sure = '1'; bulk.textContent = `Duyệt ${ids.length} ảnh. Bấm lần nữa để xác nhận`; return; }
+      const shops = [...new Set(ids.map(id => shopOf(S.subs.find(x => x.id === id) || {})))];
+      if (!confirm(`Duyệt ${ids.length} ảnh của ${shops.join(' và ')}?\n\nBấm OK để duyệt, Hủy để kiểm tra lại.`)) return;
       bulk.disabled = true;
       const pids = [...new Set(ids.map(id => (S.subs.find(x => x.id === id) || {}).point_id).filter(Boolean))];
       const r1 = await sb.from('submissions').update({ review: 'approved', review_note: null }).in('id', ids);
