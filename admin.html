@@ -811,29 +811,7 @@ function tabWorkers() {
 function tabSettings() {
   $('#content').innerHTML = `<div class="card"><h2>Bán kính hợp lệ</h2>
     <p class="muted">Người treo chỉ chụp được khi cách điểm Maps không quá số mét này. GPS điện thoại thường lệch 5 đến 20 m, nên nên để 30 đến 50 m.</p>
-    <div class="row"><input id="rad" type="number" min="10" max="500" value="${S.radius}" style="width:100px"> mét <button id="sv">Lưu</button></div></div>
-    <div class="card"><h2>Đánh số lại phướn theo từng shop</h2>
-    <p class="muted">Đổi các điểm đã nhập trước đây để mỗi shop bắt đầu từ P1 (giữ nguyên thứ tự cũ, ảnh, trạng thái, nhân viên). Cần chạy file <code>nang-cap-danh-so-lai.sql</code> trên Supabase một lần trước. Điểm chưa gắn shop được giữ nguyên.</p>
-    <button id="renum">Đánh số lại tất cả shop</button><div id="renmsg"></div></div>`;
-  $('#renum').onclick = async () => {
-    const byShop = {};
-    S.allPoints.filter(p => p.shop).forEach(p => (byShop[p.shop] = byShop[p.shop] || []).push(p));
-    const map = [];
-    Object.entries(byShop).forEach(([shop, ps]) => {
-      ps.sort((a, b) => pl(a.id).localeCompare(pl(b.id), undefined, { numeric: true }));
-      ps.forEach((p, i) => { const nid = 'P' + (i + 1) + '_' + shopKey(shop); if (p.id !== nid) map.push({ old: p.id, new: nid }); });
-    });
-    if (!map.length) { $('#renmsg').innerHTML = '<div class="msg ok">Tất cả điểm đã đúng cách đánh số, không cần đổi.</div>'; return; }
-    if (!confirm(`Đánh số lại ${map.length} điểm cho ${Object.keys(byShop).length} shop? Nên làm khi nhân viên chưa đang treo.`)) return;
-    $('#renum').disabled = true; $('#renmsg').innerHTML = '<div class="msg warn">Đang đổi...</div>';
-    let done = 0, err = null;
-    for (let i = 0; i < map.length && !err; i += 50) {
-      const r = await sb.rpc('renumber_points', { mapping: map.slice(i, i + 50) });
-      if (r.error) err = r.error; else done += r.data || 0;
-    }
-    if (err) { $('#renum').disabled = false; $('#renmsg').innerHTML = `<div class="msg err">Chưa xong (${esc(err.message)}). Đã đổi ${done} điểm. ${/function|renumber/i.test(err.message) ? 'Hãy chạy file nang-cap-danh-so-lai.sql trên Supabase.' : ''}</div>`; return; }
-    flash('ok', `Đã đánh số lại ${done} điểm.`); await loadAll(); render();
-  };
+    <div class="row"><input id="rad" type="number" min="10" max="500" value="${S.radius}" style="width:100px"> mét <button id="sv">Lưu</button></div></div>`;
   $('#sv').onclick = async () => {
     const v = Math.round(Number($('#rad').value));
     if (!(v >= 10 && v <= 500)) { flash('err', 'Nhập số từ 10 đến 500.'); return render(); }
