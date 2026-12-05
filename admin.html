@@ -159,7 +159,7 @@ function applyFilter() {
 }
 
 /* ---------- Khung chính ---------- */
-const TABS = [['overview', 'Tổng quan'], ['map', 'Bản đồ'], ['review', 'Duyệt ảnh'], ['venues', 'Shop / Trung Tâm'], ['points', 'Điểm treo'], ['workers', 'Nhân viên'], ['settings', 'Cài đặt']];
+const TABS = [['overview', 'Tổng quan'], ['venues', 'Shop / Trung Tâm'], ['workers', 'Nhân viên'], ['points', 'Điểm treo'], ['map', 'Bản đồ'], ['review', 'Duyệt ảnh'], ['settings', 'Cài đặt']];
 function render() {
   if (map) { map.remove(); map = null; }
   const pendingReview = S.subs.filter(x => x.review === 'pending').length;
