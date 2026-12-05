@@ -302,10 +302,10 @@ async function tabReview() {
   const list = S.subs.filter(s => S.filter === 'all' || s.review === S.filter);
   const shopOf = s => ((S.points.find(x => x.id === s.point_id) || {}).shop) || "Chưa gắn shop";
   const nShops = new Set(list.map(shopOf)).size;
-  $('#content').innerHTML = (!S.myShop && nShops > 1 ? `<div class="msg warn" style="margin-bottom:8px">Bạn đang xem ảnh của nhiều shop (${nShops} shop). Hãy chọn một shop ở đầu trang trước khi duyệt hàng loạt.</div>` : '') + `<div class="row" style="margin-bottom:8px"><label>Hiển thị
+  $('#content').innerHTML = (!S.myShop && S.filter === 'pending' && list.length ? `<div class="msg warn" style="margin-bottom:8px">Hãy chọn shop của mình để duyệt.</div>` : '') + `<div class="row" style="margin-bottom:8px"><label>Hiển thị
     <select id="flt">${[['pending', 'Chờ duyệt'], ['rejected', 'Đã từ chối'], ['approved', 'Đã duyệt'], ['all', 'Tất cả']].map(([k, l]) => `<option value="${k}" ${S.filter === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <span class="muted">${list.length} ảnh</span>
-    ${S.filter === 'pending' && list.length ? `<label><input type="checkbox" id="selall"> Chọn tất cả</label><button id="bulkok" disabled>Duyệt các ảnh đã chọn (0)</button>` : ''}</div><div class="grid" id="subs">${list.length ? '' : '<div class="muted">Không có ảnh nào.</div>'}</div>`;
+    ${S.filter === 'pending' && list.length && S.myShop ? `<label><input type="checkbox" id="selall"> Chọn tất cả</label><button id="bulkok" disabled>Duyệt các ảnh đã chọn (0)</button>` : ''}</div><div class="grid" id="subs">${list.length ? '' : '<div class="muted">Không có ảnh nào.</div>'}</div>`;
   $('#flt').onchange = e => { S.filter = e.target.value; render(); };
   if (!list.length) return;
   const shown = list.slice(0, 60);
@@ -323,7 +323,8 @@ async function tabReview() {
       <div class="muted"><a href="https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lng}" target="_blank" rel="noopener">Vị trí chụp</a> ·
         <a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">Điểm yêu cầu</a></div>
       ${s.review_note ? `<div class="msg err">${esc(s.review_note)}</div>` : ''}
-      ${s.review === 'pending' ? `<label style="display:block;margin-top:8px"><input type="checkbox" data-sel="${s.id}"> Chọn để duyệt hàng loạt</label><div class="row" style="margin-top:8px"><button data-ok="${s.id}">Duyệt</button>
+      ${s.review === 'pending' && !S.myShop ? '<div class="muted" style="margin-top:8px">Chọn một shop ở đầu trang để duyệt ảnh.</div>' : ''}
+      ${s.review === 'pending' && S.myShop ? `${S.myShop ? `<label style="display:block;margin-top:8px"><input type="checkbox" data-sel="${s.id}"> Chọn để duyệt hàng loạt</label>` : ''}<div class="row" style="margin-top:8px"><button data-ok="${s.id}">Duyệt</button>
         <input placeholder="Lý do từ chối" data-note="${s.id}" style="flex:1;min-width:110px"><button class="bad" data-no="${s.id}">Từ chối</button></div>` : ''}
     </div>`;
   }).join('');
@@ -354,6 +355,7 @@ async function tabReview() {
   }
 }
 async function review(id, result, note) {
+  if (!S.myShop) { flash('err', 'Chọn một shop ở đầu trang trước khi duyệt.'); return; }
   const s = S.subs.find(x => x.id === id);
   const r1 = await sb.from('submissions').update({ review: result, review_note: note || null }).eq('id', id);
   const r2 = await sb.from('points').update({ status: result }).eq('id', s.point_id);
