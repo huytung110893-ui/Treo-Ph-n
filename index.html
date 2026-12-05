@@ -140,7 +140,6 @@ async function loadShopInfo() {
   if (!s) s = (data.worker && data.worker.shop) || data.shop || ((data.points.find(p => p.shop) || {}).shop) || '';
   if (!a) a = (data.worker && data.worker.shop_address) || data.shop_address || '';
   shopInfo = { shop: s, address: a };
-  document.title = s ? 'Treo phướn · ' + s : 'Treo phướn';
 }
 function logout() {
   if (!confirm('Đăng xuất khỏi mã ' + code + '?')) return;
@@ -175,7 +174,7 @@ function renderList() {
   // Trong mọi chế độ đều xếp điểm gần bạn nhất lên đầu (chưa có GPS thì xếp theo mã)
   const pts = all.filter(sel[2]).sort((a, b) => ((distTo(a) ?? 1e12) - (distTo(b) ?? 1e12)) || a.id.localeCompare(b.id, undefined, { numeric: true }));
   $('#app').innerHTML = `
-    <div class="hero"><div class="top" style="align-items:flex-start"><div><div class="muted" style="font-weight:700;letter-spacing:.04em">TREO PHƯỚN${shopInfo.shop ? ' · ' + esc(shopInfo.shop) : ''}</div>
+    <div class="hero"><div class="top" style="align-items:flex-start"><div>${shopInfo.shop ? `<div class="muted" style="font-weight:700">${esc(shopInfo.shop)}</div>` : ''}
       ${shopInfo.address ? `<div class="muted">${esc(shopInfo.address)}</div>` : ''}
       <h1>Xin chào, ${esc(data.worker.name)}</h1>
       <div class="muted">Đã treo ${done}/${all.length} điểm · bán kính hợp lệ ${data.radius_m} m</div></div>

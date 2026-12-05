@@ -531,14 +531,27 @@ function importPoints(text, defaultShop) {
     // Cột toa_do: dán nguyên "18.6658, 105.6710" (copy từ Google Maps), app tự tách
     if (isNaN(lat) || isNaN(lng)) { const m = g('coord').match(/(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)/); if (m) { lat = parseFloat(m[1]); lng = parseFloat(m[2]); } }
     if (isNaN(lat) || isNaN(lng)) { const c = coordsFromLink(g('link')); if (c) [lat, lng] = c; }
-    const shop = g('shop') || defaultShop || null, nk = shop || '';
-    const nid = () => { if (!(nk in nextNum)) nextNum[nk] = nextPointNum(shop); return 'P' + (nextNum[nk]++) + (shop ? '_' + shopKey(shop) : ''); };
-    const badRow = isNaN(lat) || isNaN(lng) || !inVN(lat, lng);
-    const id = g('id') || (badRow ? 'P?' : nid());
-    if (isNaN(lat) || isNaN(lng) || !inVN(lat, lng)) { bad.push((g('stt') ? `Stt ${g('stt')}, ` : '') + `dòng ${i + 2} (${g('name') || g('address') || id})`); return; }
-    ok.push({ id, name: g('name') || id, address: g('address') || null, maps_link: g('link') || null, lat, lng, note: g('note') || null, shop });
+    const shop = g('shop') || defaultShop || null;
+    // Mã tự đánh (P1, P2...) được gán sau khi loại điểm trùng, để số liên tục không bị hụt; tạm gọi bằng số dòng trong file
+    const id = g('id') || '?' + (i + 2);
+    if (isNaN(lat) || isNaN(lng) || !inVN(lat, lng)) { bad.push((g('stt') ? `Stt ${g('stt')}` : `dòng ${i + 2}`) + ` (${g('name') || g('address') || id})`); return; }
+    ok.push({ id, name: g('name') || id, address: g('address') || null, maps_link: g('link') || null, lat, lng, note: g('note') || null, shop,
+      _row: i + 2, _stt: g('stt'), _auto: !g('id'), _noname: !g('name') });
   });
   return { ok, bad };
+}
+// Vị trí của điểm trong file Excel: "Stt 3, dòng 5"
+const rowTag = p => p._stt ? `Stt ${p._stt}` : `dòng ${p._row}`;
+// Gán mã P1, P2... cho các điểm tự đánh số, theo thứ tự trong file, nối tiếp số lớn nhất hiện có của từng shop
+function assignIds(list) {
+  const next = {};
+  list.slice().sort((a, b) => a._row - b._row).forEach(p => {
+    if (!p._auto) return;
+    const k = p.shop || '';
+    if (!(k in next)) next[k] = nextPointNum(p.shop);
+    p.id = 'P' + (next[k]++) + (p.shop ? '_' + shopKey(p.shop) : '');
+    if (p._noname) p.name = p.id;
+  });
 }
 // Tách danh sách vừa đọc thành điểm mới và điểm trùng (trùng mã, hoặc cùng vị trí trong ngưỡng mét),
 // so với cả các điểm đã có (mọi shop) và các điểm trong chính danh sách vừa dán.
@@ -548,17 +561,18 @@ function analyze(text) {
   const thr = Math.max(0, Number($('#dup').value) || 0);
   const fresh = [], dupes = [], seen = S.allPoints.slice();
   r.ok.forEach(p => {
-    const sameId = seen.find(x => x.id === p.id);
+    const sameId = p._auto ? null : seen.find(x => x.id === p.id);
     if (sameId) { dupes.push({ p, kind: 'id', why: `trùng mã với ${pl(sameId.id)}${sameId.shop ? ' (' + sameId.shop + ')' : ''}` }); return; }
     let near = null, nd = Infinity;
     seen.forEach(x => { const d = hav(x, p); if (d < nd) { nd = d; near = x; } });
     if (near && nd <= thr) {
       const inBatch = !S.allPoints.includes(near);
-      dupes.push({ p, kind: 'near', why: `cách ${Math.round(nd)} m điểm ${pl(near.id)}${near.shop ? ' (' + near.shop + ')' : ''}${inBatch ? ' trong danh sách vừa dán' : ' đã có'}` });
+      dupes.push({ p, kind: 'near', why: `cách ${Math.round(nd)} m ${inBatch ? 'điểm ở ' + rowTag(near) + ' trong file' : 'điểm ' + pl(near.id) + (near.shop ? ' (' + near.shop + ')' : '') + ' đã có'}` });
       return;
     }
     fresh.push(p); seen.push(p);
   });
+  assignIds(fresh);
   return { ...r, fresh, dupes };
 }
 // Nhập điểm vào đúng shop đang chọn ở ô "Shop/ Trung Tâm"
@@ -680,7 +694,7 @@ function tabPoints() {
     const r = analyze($('#csv').value), box = $('#impmsg');
     if (r.error) { box.innerHTML = note + `<div class="msg err">${esc(r.error)}</div>`; $('#pvbox').innerHTML = ''; return; }
     box.innerHTML = note + `<div class="msg ok">${r.fresh.length} điểm mới (xanh dương).</div>` +
-      (r.dupes.length ? `<div class="msg warn">${r.dupes.length} điểm trùng (đỏ), mặc định sẽ không nhập:<br>${r.dupes.map(d => esc(pl(d.p.id) + ' ' + pl(d.p.name) + ': ' + d.why)).join('<br>')}</div>` : '') +
+      (r.dupes.length ? `<div class="msg warn">${r.dupes.length} điểm trùng (đỏ), mặc định sẽ không nhập:<br>${r.dupes.map(d => esc(rowTag(d.p) + (d.p.address ? ' (' + d.p.address + ')' : '') + ': ' + d.why)).join('<br>')}</div>` : '') +
       (r.bad.length ? `<div class="msg err">Thiếu hoặc sai tọa độ ${r.bad.length} điểm (cần link Maps hoặc điền lat, lng, phải nằm trong Việt Nam): ${esc(r.bad.join(', '))}</div>` : '');
     if (map) { map.remove(); map = null; }
     $('#pvbox').innerHTML = '<div id="map" style="height:440px;margin-top:8px"></div>';
@@ -690,8 +704,8 @@ function tabPoints() {
     S.points.forEach(p => L.circleMarker([p.lat, p.lng], { radius: 6, color: '#fff', weight: 1, fillColor: '#8a9690', fillOpacity: .9 })
       .bindTooltip(pl(p.id), { className: 'lbl' }).bindPopup(`Đã có: <b>${esc(pl(p.id))}</b> ${esc(pl(p.name))}${p.shop ? ' · ' + esc(p.shop) : ''}`).addTo(map));
     const mk = (p, col, tag) => L.circleMarker([p.lat, p.lng], { radius: 9, color: '#fff', weight: 2, fillColor: col, fillOpacity: .95 })
-      .bindTooltip(pl(p.id), { permanent: true, direction: 'right', offset: [8, 0], className: 'lbl' })
-      .bindPopup(`${tag}: <b>${esc(pl(p.id))} · ${esc(pl(p.name))}</b><br>${esc(p.address || '')}`).addTo(map);
+      .bindTooltip(tag === 'Trùng' ? rowTag(p) : pl(p.id), { permanent: true, direction: 'right', offset: [8, 0], className: 'lbl' })
+      .bindPopup(`${tag}: <b>${esc(tag === 'Trùng' ? rowTag(p) : pl(p.id))} · ${esc(pl(p.name))}</b><br>${esc(p.address || '')}`).addTo(map);
     r.fresh.forEach(p => mk(p, '#2563eb', 'Mới'));
     r.dupes.forEach(d => mk(d.p, '#dc2626', 'Trùng'));
     map.fitBounds(all.map(p => [p.lat, p.lng]), { padding: [30, 30] });
@@ -715,9 +729,12 @@ function tabPoints() {
     // Điểm trùng mã luôn bị bỏ (tránh ghi đè điểm cũ). Điểm trùng vị trí chỉ nhập khi bạn tích cho phép.
     const extra = $('#allowdup').checked ? r.dupes.filter(d => d.kind === 'near').map(d => d.p) : [];
     const ws = shopWorkers(pickedVenue());
-    const rows = distribute([...r.fresh, ...extra], ws);
+    const chosen = [...r.fresh, ...extra];
+    chosen.forEach(p => { if (p._auto) p.id = '?' + p._row; });
+    assignIds(chosen);
+    const rows = distribute(chosen, ws);
     if (!rows.length) { box.innerHTML = note + `<div class="msg err">Không có điểm mới để nhập. ${r.dupes.length} điểm trùng, ${r.bad.length} điểm thiếu hoặc sai tọa độ${r.bad.length ? ': ' + esc(r.bad.join(', ')) : ''}. Bấm Xem trước để xem chi tiết.</div>`; return; }
-    const { error } = await sb.from('points').insert(rows);
+    const { error } = await sb.from('points').insert(rows.map(({ _row, _stt, _auto, _noname, ...pt }) => pt));
     if (error) { box.innerHTML = `<div class="msg err">${esc(error.message)}${/shop/.test(error.message) ? ' (cần chạy file nang-cap-shop.sql trong Supabase)' : ''}</div>`; return; }
     const skipped = r.dupes.length - extra.length;
     flash(r.bad.length || skipped ? 'warn' : 'ok', `Đã nhập ${rows.length} điểm` + (ws.length ? ` và giao cho ${ws.map(w => w.name).join(', ')}.` : '. Shop này chưa có nhân viên nên điểm chưa giao (thêm nhân viên cho shop ở tab Nhân viên).') + (skipped ? ` Bỏ qua ${skipped} điểm trùng.` : '') + (r.bad.length ? ` Bỏ qua ${r.bad.length} điểm thiếu hoặc sai tọa độ: ${r.bad.join(', ')}` : ''));
