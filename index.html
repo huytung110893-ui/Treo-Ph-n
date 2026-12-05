@@ -142,7 +142,7 @@ async function pollStatus() {
 }
 function startPolling() {
   if (pollTimer) return;
-  pollTimer = setInterval(pollStatus, 8000);
+  pollTimer = setInterval(pollStatus, 4000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pollStatus(); });
 }
 

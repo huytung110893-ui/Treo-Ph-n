@@ -115,11 +115,11 @@ let refreshTimer = null;
 async function start() {
   await loadAll(); render(); S.authed = true;
   if (!refreshTimer) {
-    refreshTimer = setInterval(autoRefresh, 10000);
+    refreshTimer = setInterval(autoRefresh, 4000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) autoRefresh(); });
   }
 }
-// Tổng quan và Duyệt ảnh tự cập nhật mỗi 10 giây khi có thay đổi (nhân viên gửi ảnh, người khác duyệt...). Không làm gì khi bạn đang gõ.
+// Tổng quan và Duyệt ảnh tự cập nhật mỗi 4 giây khi có thay đổi (nhân viên gửi ảnh, người khác duyệt...). Không làm gì khi bạn đang gõ.
 const dataSig = () => S.allPoints.map(p => p.id + p.status + (p.worker_id || '')).join() + '|' + S.allSubs.map(s => s.id + s.review).join() + '|' + JSON.stringify(S.venues);
 async function autoRefresh() {
   if (!S.authed || document.hidden || !['overview', 'review'].includes(S.tab)) return;
@@ -479,7 +479,7 @@ function tabVenues() {
 /* ---------- Điểm treo ---------- */
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 const ALIAS = { id: ['id', 'ma', 'ma_diem', 'code'], name: ['name', 'ten', 'ten_nha_thuoc', 'nha_thuoc'], address: ['address', 'dia_chi', 'diachi'],
-  link: ['link', 'link_maps', 'maps', 'google_maps', 'url'], lat: ['lat', 'latitude', 'vi_do'], lng: ['lng', 'long', 'lon', 'longitude', 'kinh_do'], note: ['note', 'ghi_chu', 'vi_tri_treo', 'vi_tri'], shop: ['shop', 'cua_hang', 'dot', 'chien_dich'] };
+  link: ['link', 'link_maps', 'maps', 'google_maps', 'url'], lat: ['lat', 'latitude', 'vi_do'], lng: ['lng', 'long', 'lon', 'longitude', 'kinh_do'], note: ['note', 'ghi_chu', 'vi_tri_treo', 'vi_tri'], stt: ['stt', 'so_thu_tu', 'tt'], shop: ['shop', 'cua_hang', 'dot', 'chien_dich'], coord: ['toa_do', 'coord', 'coords', 'coordinates', 'lat_lng', 'vi_do_kinh_do'] };
 const hav = (a, b) => { const R = 6371000, r = x => x * Math.PI / 180;
   const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2;
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(h))); };
@@ -515,14 +515,16 @@ function importPoints(text, defaultShop) {
   if (rows.length < 2) return { error: 'Cần dòng tiêu đề và ít nhất 1 dòng dữ liệu, hoặc chỉ dán danh sách link mỗi dòng một link.' };
   const head = rows[0].map(norm), col = {};
   for (const k in ALIAS) col[k] = head.findIndex(h => ALIAS[k].includes(h));
-  if (col.link < 0 && (col.lat < 0 || col.lng < 0)) return { error: 'Cần cột link_maps hoặc cột lat và lng.' };
+  if (col.link < 0 && col.coord < 0 && (col.lat < 0 || col.lng < 0)) return { error: 'Cần cột link_maps, cột toa_do, hoặc cột lat và lng.' };
   const ok = [], bad = [], start = nextPointNum();
   rows.slice(1).forEach((r, i) => {
     const g = k => col[k] >= 0 ? (r[col[k]] || '').trim() : '';
     let lat = parseFloat(g('lat')), lng = parseFloat(g('lng'));
+    // Cột toa_do: dán nguyên "18.6658, 105.6710" (copy từ Google Maps), app tự tách
+    if (isNaN(lat) || isNaN(lng)) { const m = g('coord').match(/(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)/); if (m) { lat = parseFloat(m[1]); lng = parseFloat(m[2]); } }
     if (isNaN(lat) || isNaN(lng)) { const c = coordsFromLink(g('link')); if (c) [lat, lng] = c; }
     const id = g('id') || 'P' + (start + i);
-    if (isNaN(lat) || isNaN(lng) || !inVN(lat, lng)) { bad.push(`dòng ${i + 2} (${g('name') || g('address') || id})`); return; }
+    if (isNaN(lat) || isNaN(lng) || !inVN(lat, lng)) { bad.push((g('stt') ? `Stt ${g('stt')}, ` : '') + `dòng ${i + 2} (${g('name') || g('address') || id})`); return; }
     ok.push({ id, name: g('name') || id, address: g('address') || null, maps_link: g('link') || null, lat, lng, note: g('note') || null, shop: g('shop') || defaultShop || null });
   });
   return { ok, bad };
@@ -611,17 +613,18 @@ async function expandLinks() {
   const ta = $('#csv'), found = [...new Set(ta.value.match(SHORT_RE) || [])];
   if (!found.length) return '';
   const box = $('#impmsg'); box.innerHTML = `<div class="msg warn">Đang đổi ${found.length} link rút gọn thành tọa độ...</div>`;
-  const got = {}, dbg = {}; let err = '';
+  const got = {}, dbg = {}, apx = {}; let err = '';
   for (let i = 0; i < found.length && !err; i += 20) {
     const { data, error } = await sb.functions.invoke('dynamic-responder', { body: { urls: found.slice(i, i + 20) } });
     if (error || !data || !data.results) err = error ? await fnError(error) : 'không có kết quả';
-    else { Object.assign(got, data.results); Object.assign(dbg, data.debug || {}); }
+    else { Object.assign(got, data.results); Object.assign(dbg, data.debug || {}); Object.assign(apx, data.approx || {}); }
   }
   // %2C thay cho dấu phẩy để không làm vỡ cột CSV
   ta.value = ta.value.replace(SHORT_RE, u => got[u] ? `https://www.google.com/maps?q=${got[u][0]}%2C${got[u][1]}` : u);
   const ok = found.filter(u => got[u]).length, fail = found.length - ok;
   if (err) return `<div class="msg err">Chưa đổi được link rút gọn (${esc(err)}). Hãy cài hàm <b>dynamic-responder</b> trên Supabase (xem HUONG-DAN-EXCEL.md), hoặc điền cột lat, lng.</div>`;
-  return `<div class="msg ${fail ? 'warn' : 'ok'}">Đã đổi ${ok}/${found.length} link rút gọn thành tọa độ.${fail ? ` ${fail} link không đọc được, hãy điền lat, lng cho các điểm đó.` : ''}${fail && Object.keys(dbg).length ? `<div class="muted">Chi tiết (gửi cho người hỗ trợ nếu cần): ${esc(JSON.stringify(Object.values(dbg)[0]))}</div>` : ''}</div>`;
+  const nApx = found.filter(u => apx[u]).length;
+  return `<div class="msg ${fail || nApx ? 'warn' : 'ok'}">Đã đổi ${ok}/${found.length} link rút gọn thành tọa độ.${nApx ? ` ${nApx} điểm chỉ tìm được vị trí GẦN ĐÚNG theo địa chỉ (link không chứa ghim chính xác), hãy xem trước trên bản đồ và sửa lat, lng nếu lệch.` : ''}${fail ? ` ${fail} link không đọc được, hãy điền lat, lng cho các điểm đó.` : ''}${fail && Object.keys(dbg).length ? `<div class="muted">Chi tiết (gửi cho người hỗ trợ nếu cần): ${esc(JSON.stringify(Object.values(dbg)[0]))}</div>` : ''}</div>`;
 }
 function tabPoints() {
   $('#content').innerHTML = `
@@ -673,10 +676,10 @@ function tabPoints() {
   };
   $('#tplx').onclick = () => {
     if (typeof XLSX === 'undefined') { $('#impmsg').innerHTML = '<div class="msg err">Chưa tải được thư viện Excel, hãy thử lại khi có mạng.</div>'; return; }
-    const ws = XLSX.utils.aoa_to_sheet([['dia_chi', 'link_maps'],
-      ['12 Lê Lợi, Q1', 'https://maps.app.goo.gl/aChVFewvREDVXNDf6'],
-      ['117 Phan Đình Phùng, Vinh', 'https://maps.app.goo.gl/5ybBPPnMcACSxZeSA']]);
-    ws['!cols'] = [40, 60].map(wch => ({ wch }));
+    const ws = XLSX.utils.aoa_to_sheet([['Stt', 'dia_chi', 'toa_do', 'link_maps'],
+      [1, '12 Lê Lợi, Q1', '10.7769, 106.7009', ''],
+      [2, '117 Phan Đình Phùng, Vinh', '18.6658, 105.6710', '']]);
+    ws['!cols'] = [6, 40, 30, 60].map(wch => ({ wch }));
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Diem treo'); XLSX.writeFile(wb, 'mau-diem-treo.xlsx');
   };
   $('#imp').onclick = async () => {
