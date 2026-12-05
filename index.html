@@ -73,6 +73,9 @@ const MAX_PHOTO_AGE_MS = 15 * 60 * 1000;
 let code = '', data = null, pos = null, geoErr = '', view = 'login', current = null, shot = null, mode = 'near';
 // Chế độ xem danh sách: near = tất cả, gần tôi nhất trước; todo = chưa treo (kể cả cần treo lại); done = đã treo (đã gửi + đã duyệt)
 const isTodo = p => p.status === 'pending' || p.status === 'rejected';
+// Mã điểm trong hệ thống có đuôi riêng của shop (vd P1_ab12cd) để 2 shop đều bắt đầu từ P1. Người treo chỉ thấy "P1".
+const pl = id => String(id ?? '').replace(/_[a-z0-9]{5}$/, '');
+let shopInfo = { shop: '', address: '' };
 const MODES = [['near', 'Gần tôi nhất', () => true], ['todo', 'Chưa treo', isTodo], ['done', 'Đã treo', p => !isTodo(p)]];
 try { code = localStorage.getItem('pw_code') || ''; } catch (e) {}
 
@@ -125,9 +128,26 @@ async function login(c) {
   if (!d) return renderLogin('Mã không đúng.');
   code = c; data = d;
   try { localStorage.setItem('pw_code', c); } catch (e) {}
+  await loadShopInfo();
   startGps();
   renderList();
   startPolling();
+}
+// Lấy tên shop + địa chỉ của nhân viên (hàm worker_shop trên Supabase, xem nang-cap-hien-thi-shop.sql); không có thì lấy từ dữ liệu điểm
+async function loadShopInfo() {
+  let s = '', a = '';
+  try { const { data: r, error } = await sb.rpc('worker_shop', { p_code: code }); if (!error && r) { s = r.shop || ''; a = r.address || ''; } } catch (e) {}
+  if (!s) s = (data.worker && data.worker.shop) || data.shop || ((data.points.find(p => p.shop) || {}).shop) || '';
+  if (!a) a = (data.worker && data.worker.shop_address) || data.shop_address || '';
+  shopInfo = { shop: s, address: a };
+  document.title = s ? 'Treo phướn · ' + s : 'Treo phướn';
+}
+function logout() {
+  if (!confirm('Đăng xuất khỏi mã ' + code + '?')) return;
+  try { localStorage.removeItem('pw_code'); } catch (e) {}
+  code = ''; data = null; current = null; shot = null; shopInfo = { shop: '', address: '' };
+  document.title = 'Treo phướn';
+  renderLogin();
 }
 // Tự cập nhật trạng thái (đã duyệt / cần treo lại) mỗi 8 giây khi đang xem danh sách, và ngay khi mở lại app
 let pollTimer = null;
@@ -155,9 +175,11 @@ function renderList() {
   // Trong mọi chế độ đều xếp điểm gần bạn nhất lên đầu (chưa có GPS thì xếp theo mã)
   const pts = all.filter(sel[2]).sort((a, b) => ((distTo(a) ?? 1e12) - (distTo(b) ?? 1e12)) || a.id.localeCompare(b.id, undefined, { numeric: true }));
   $('#app').innerHTML = `
-    <div class="hero"><div class="top"><div><h1>Xin chào, ${esc(data.worker.name)}</h1>
+    <div class="hero"><div class="top" style="align-items:flex-start"><div><div class="muted" style="font-weight:700;letter-spacing:.04em">TREO PHƯỚN${shopInfo.shop ? ' · ' + esc(shopInfo.shop) : ''}</div>
+      ${shopInfo.address ? `<div class="muted">${esc(shopInfo.address)}</div>` : ''}
+      <h1>Xin chào, ${esc(data.worker.name)}</h1>
       <div class="muted">Đã treo ${done}/${all.length} điểm · bán kính hợp lệ ${data.radius_m} m</div></div>
-      <button class="ghost" id="reload">Làm mới</button></div>
+      <div style="display:flex;flex-direction:column;gap:8px"><button class="ghost" id="reload">Làm mới</button><button class="ghost" id="logout">Đăng xuất</button></div></div>
     <div class="bar" style="margin:12px 0 0"><i style="width:${all.length ? done / all.length * 100 : 0}%"></i></div></div>
     <div class="modes">${MODES.map(m => `<button class="mode ${m[0] === sel[0] ? 'on' : ''}" data-mode="${m[0]}">${m[1]} (${all.filter(m[2]).length})</button>`).join('')}</div>
     <div id="geo"></div>
@@ -165,7 +187,7 @@ function renderList() {
     ${pts.map(p => {
       const [label, cls] = STATUS[p.status] || STATUS.pending;
       return `<div class="card" data-id="${esc(p.id)}" data-st="${esc(p.status)}">
-        <div class="row spread"><h2>${esc(p.id)}${p.name && p.name !== p.id ? ' · ' + esc(p.name) : ''}</h2><span class="chip ${cls}">${label}</span></div>
+        <div class="row spread"><h2>${esc(pl(p.id))}${p.name && pl(p.name) !== pl(p.id) ? ' · ' + esc(pl(p.name)) : ''}</h2><span class="chip ${cls}">${label}</span></div>
         <div class="muted">${esc(p.address || '')}</div>
         ${p.note ? `<div class="muted">Vị trí treo: ${esc(p.note)}</div>` : ''}
         ${p.status === 'rejected' && p.review_note ? `<div class="alert err">Lý do từ chối: ${esc(p.review_note)}</div>` : ''}
@@ -179,6 +201,7 @@ function renderList() {
       </div>`;
     }).join('')}`;
   $('#reload').onclick = () => login(code);
+  $('#logout').onclick = logout;
   document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { mode = b.dataset.mode; renderList(); });
   document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openCapture(b.dataset.open));
   refreshLive();
@@ -191,7 +214,7 @@ function openCapture(id) {
     <div class="top"><button class="ghost" id="back">← Danh sách</button>
       <a class="btn ghost" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${current.lat},${current.lng}">Dẫn đường</a></div>
     <div class="card">
-      <h2>${esc(current.id)}${current.name && current.name !== current.id ? ' · ' + esc(current.name) : ''}</h2>
+      <h2>${esc(pl(current.id))}${current.name && pl(current.name) !== pl(current.id) ? ' · ' + esc(pl(current.name)) : ''}</h2>
       <div class="muted">${esc(current.address || '')}</div>
       ${current.note ? `<div class="muted">Vị trí treo: ${esc(current.note)}</div>` : ''}
     </div>
@@ -264,7 +287,7 @@ async function onPhoto(ev) {
     const fs = Math.max(16, Math.round(w / 34)), pad = Math.round(fs * .5);
     const now = new Date();
     const lines = [
-      current.name && current.name !== current.id ? `${current.id} · ${current.name}` : current.id,
+      (current.name && pl(current.name) !== pl(current.id) ? `${pl(current.id)} · ${pl(current.name)}` : pl(current.id)) + (shopInfo.shop ? ' · ' + shopInfo.shop : ''),
       `${snap.lat.toFixed(6)}, ${snap.lng.toFixed(6)} (±${Math.round(snap.acc)} m) · cách điểm ${Math.round(d)} m`,
       now.toLocaleString('vi-VN')
     ];
@@ -297,7 +320,7 @@ async function send() {
     $('#smsg').innerHTML = `<div class="alert err">${m}</div>`; return;
   }
   const p = data.points.find(x => x.id === current.id); p.status = 'submitted'; p.review_note = null;
-  $('#app').innerHTML = `<div class="card"><h2>Đã gửi ${esc(current.id)}</h2>
+  $('#app').innerHTML = `<div class="card"><h2>Đã gửi ${esc(pl(current.id))}</h2>
     <div class="alert ok">Ảnh đã gửi, chờ quản lý duyệt. Khoảng cách tới điểm: ${r.distance_m} m.</div>
     <button class="block" id="next">Về danh sách</button></div>`;
   view = 'done'; $('#next').onclick = renderList;
