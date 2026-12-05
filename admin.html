@@ -393,7 +393,7 @@ function tabVenues() {
   $('#content').innerHTML = `
     <div class="card"><h2>Thêm ${VENUE_LABEL}</h2>
       <div class="row" style="margin-bottom:8px"><input id="vn" placeholder="Tên Shop / Trung Tâm" style="width:240px"><input id="va" placeholder="Địa chỉ" style="flex:1;min-width:240px"><label><b>Số phướn triển khai</b> <input id="vt" class="num" type="number" min="1"></label><label><b>Ngày khai trương</b> <input id="vo" type="date"></label></div>
-      <div class="row"><input id="vl" placeholder="Link Google Maps" style="flex:1;min-width:240px"><input id="vlat" placeholder="Vĩ độ (nếu cần)" style="width:130px"><input id="vlng" placeholder="Kinh độ (nếu cần)" style="width:130px"><button id="vadd">Thêm</button></div><div id="vmsg"></div></div>
+      <div class="row"><input id="vc" placeholder="Tọa độ: dán nguyên từ Google Maps, ví dụ 18.6658, 105.6710" style="flex:1;min-width:300px"><input id="vl" placeholder="Link Google Maps (không bắt buộc)" style="flex:1;min-width:200px"><button id="vadd">Thêm</button></div><div id="vmsg"></div></div>
     <div class="card"><div class="row spread"><h2>Danh sách (${S.venues.length}) <span class="muted" style="font-size:14px;font-weight:400">${S.venues.filter(v => !venueState(v).done).length} đang triển khai · ${S.venues.filter(v => venueState(v).done).length} hoàn tất</span></h2>
       <div class="vbox" style="width:320px"><span>🔍</span><input id="vsearch" placeholder="Tìm shop theo tên hoặc địa chỉ..." autocomplete="off"><button type="button" id="vsx" title="Xóa chữ đang gõ">✕</button></div></div>
       <div class="row" style="margin:8px 0"><label>Lọc <select id="vfs"><option value="">Tất cả</option><option value="run">Đang triển khai</option><option value="done">Đã hoàn tất</option></select></label>
@@ -413,10 +413,10 @@ function tabVenues() {
   };
   $('#vadd').onclick = async () => {
     const name = $('#vn').value.trim(), link = $('#vl').value.trim(), msg = $('#vmsg');
-    let lat = parseFloat($('#vlat').value), lng = parseFloat($('#vlng').value);
+    let lat = NaN, lng = NaN; const cm = $('#vc').value.match(/(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)/); if (cm) { lat = parseFloat(cm[1]); lng = parseFloat(cm[2]); }
     // Phải đủ thông tin mới thêm được; thêm xong không sửa được (sai thì xóa shop rồi thêm lại)
     const need = [[!name, '#vn', 'tên Shop / Trung Tâm'], [!$('#va').value.trim(), '#va', 'địa chỉ'], [!(Math.round(Number($('#vt').value)) >= 1), '#vt', 'số phướn triển khai'],
-      [!$('#vo').value, '#vo', 'ngày khai trương'], [!link, '#vl', 'link Google Maps']].filter(x => x[0]);
+      [!$('#vo').value, '#vo', 'ngày khai trương'], [!link && !cm, '#vc', 'tọa độ (hoặc link Google Maps)']].filter(x => x[0]);
     if (need.length) { msg.innerHTML = `<div class="msg err">Còn thiếu: ${need.map(x => x[2]).join(', ')}. Điền đủ mới thêm được.</div>`; $(need[0][1]).focus(); return; }
     const target = Math.round(Number($('#vt').value)), opening = $('#vo').value;
     if (S.venues.some(v => v.name.toLowerCase() === name.toLowerCase())) { msg.innerHTML = '<div class="msg err">Tên này đã có.</div>'; return; }
@@ -424,9 +424,9 @@ function tabVenues() {
     // Link rút gọn (maps.app.goo.gl): nhờ hàm trên Supabase đổi thành tọa độ
     if ((isNaN(lat) || isNaN(lng)) && /^https?:\/\/(maps\.app\.goo\.gl\/|goo\.gl\/maps\/)/i.test(link)) {
       msg.innerHTML = '<div class="msg warn">Đang đổi link rút gọn thành tọa độ...</div>';
-      try { const c = await resolveOne(link); if (c) [lat, lng] = c; } catch (e) { msg.innerHTML = `<div class="msg err">Chưa đổi được link rút gọn (${esc(e.message)}). Hãy điền vĩ độ và kinh độ.</div>`; return; }
+      try { const c = await resolveOne(link); if (c) [lat, lng] = c; } catch (e) { msg.innerHTML = `<div class="msg err">Chưa đổi được link rút gọn (${esc(e.message)}). Hãy dán tọa độ vào ô Tọa độ.</div>`; return; }
     }
-    if (isNaN(lat) || isNaN(lng)) { msg.innerHTML = '<div class="msg err">Không đọc được tọa độ từ link. Dán link Google Maps (đầy đủ hoặc rút gọn) hoặc điền vĩ độ và kinh độ.</div>'; return; }
+    if (isNaN(lat) || isNaN(lng)) { msg.innerHTML = '<div class="msg err">Không đọc được tọa độ từ link. Hãy dán tọa độ (ví dụ 18.6658, 105.6710) vào ô Tọa độ.</div>'; return; }
     if (!inVN(lat, lng)) { msg.innerHTML = `<div class="msg err">Tọa độ ${lat}, ${lng} nằm ngoài Việt Nam, có thể bị sai hoặc điền ngược vĩ độ và kinh độ. Vĩ độ khoảng 8 đến 24, kinh độ khoảng 102 đến 110. Kiểm tra lại link hoặc hai số này.</div>`; return; }
     save([...S.venues, { name, address: $('#va').value.trim() || null, link: link || null, lat, lng, target, opening }], `Đã thêm ${name}. Số phướn triển khai: ${target}. Hoàn tất sau ngày ${fmtD(new Date(+opening.slice(0, 4), +opening.slice(5, 7) - 1, +opening.slice(8, 10) + 5))}.`);
   };
@@ -610,7 +610,18 @@ const SHORT_RE =/https?:\/\/(?:maps\.app\.goo\.gl\/|goo\.gl\/maps\/)[^\s",;]+/gi
 // Tìm mọi link rút gọn trong ô nhập, nhờ hàm resolve-map (Supabase) đổi thành tọa độ, ghi lại vào ô nhập.
 // Trả về thông báo HTML (rỗng nếu không có link rút gọn).
 async function expandLinks() {
-  const ta = $('#csv'), found = [...new Set(ta.value.match(SHORT_RE) || [])];
+  const ta = $('#csv');
+  // Dòng đã có tọa độ (cột toa_do hoặc lat+lng) thì không cần đổi link rút gọn
+  let scan = ta.value;
+  try {
+    const rows = parseCSV(ta.value), head = (rows[0] || []).map(norm), ix = k => head.findIndex(h => ALIAS[k].includes(h));
+    const [cc, cla, cln] = [ix('coord'), ix('lat'), ix('lng')];
+    if (rows.length > 1 && (cc >= 0 || (cla >= 0 && cln >= 0))) {
+      const has = r => (cc >= 0 && /-?\d+(?:\.\d+)?\s*[,;\s]\s*-?\d+(?:\.\d+)?/.test(r[cc] || '')) || (cla >= 0 && cln >= 0 && !isNaN(parseFloat(r[cla])) && !isNaN(parseFloat(r[cln])));
+      scan = rows.slice(1).filter(r => !has(r)).map(r => r.join(' ')).join('\n');
+    }
+  } catch (e) {}
+  const found = [...new Set(scan.match(SHORT_RE) || [])];
   if (!found.length) return '';
   const box = $('#impmsg'); box.innerHTML = `<div class="msg warn">Đang đổi ${found.length} link rút gọn thành tọa độ...</div>`;
   const got = {}, dbg = {}, apx = {}; let err = '';
