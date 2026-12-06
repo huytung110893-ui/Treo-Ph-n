@@ -279,7 +279,7 @@ async function onPhoto(ev) {
   if (d > data.radius_m) { $('#smsg').innerHTML = `<div class="alert err">Bạn đang cách điểm ${fmtDist(d)}, ngoài bán kính ${data.radius_m} m.</div>`; return; }
   try {
     const img = await loadImage(file);
-    const s = Math.min(1, 1100 / Math.max(img.width, img.height));
+    const s = Math.min(1, 900 / Math.max(img.width, img.height));
     const w = Math.round(img.width * s), h = Math.round(img.height * s);
     const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
     const c = cv.getContext('2d'); c.drawImage(img, 0, 0, w, h);
