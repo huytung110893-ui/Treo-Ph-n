@@ -19,7 +19,9 @@ h1{font-size:21px;margin:0;font-weight:800;letter-spacing:-.01em}h2{font-size:17
 .hdr{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0 0;padding:16px 18px;background:linear-gradient(135deg,var(--brand-d),var(--brand));color:#fff;border-radius:var(--r);box-shadow:0 6px 18px rgba(10,79,58,.25)}
 .hdr h1{color:#fff}.hdr .tagline{font-size:13px;color:rgba(255,255,255,.78);margin-top:2px}
 .hdr label{color:#fff;font-size:13px;display:flex;align-items:center;gap:8px}
-.hdr select{border-color:transparent;min-width:170px}
+.shoppick{position:relative;width:280px}.shoppick input{width:100%;padding-right:28px;text-overflow:ellipsis}.hdr .shoppick input{border-color:transparent}
+.shoppick:after{content:"▾";position:absolute;right:11px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}
+.shoppick .vlist{color:var(--fg);max-height:320px}.vitem.on{background:#dcebe4}
 .hdr button.ghost{background:rgba(255,255,255,.16);color:#fff;box-shadow:none}.hdr button.ghost:hover{background:rgba(255,255,255,.28)}
 /* Tab */
 .tabs{display:flex;gap:6px;overflow-x:auto;margin:14px 0 4px;padding:6px;background:#fff;border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);position:sticky;top:8px;z-index:20;scrollbar-width:none}
@@ -73,7 +75,7 @@ input.num::-webkit-outer-spin-button,input.num::-webkit-inner-spin-button{-webki
 .vchip{max-width:100%;display:inline-flex;align-items:flex-start;gap:8px;background:var(--brand-l);color:var(--brand-d);font-size:13px;line-height:1.4;padding:8px 10px 8px 14px;border-radius:12px}
 .vchip button{background:none;color:var(--brand-d);padding:0 4px;font-size:11px;line-height:1;box-shadow:none}
 .vpin{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;background:#0ea5e9;color:#fff;font-weight:700;font-size:12px;padding:5px 10px;border-radius:8px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}
-@media (max-width:640px){.wrap{padding:0 12px 32px}.hdr{margin-top:10px;padding:14px}.card{padding:14px}.hdr select{min-width:0;width:100%}.hdr .row,.hdr label{width:100%}}
+@media (max-width:640px){.wrap{padding:0 12px 32px}.hdr{margin-top:10px;padding:14px}.card{padding:14px}.shoppick{width:100%}.hdr .row,.hdr label{width:100%}}
 </style>
 </head>
 <body>
@@ -88,7 +90,7 @@ const sb = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const STATUS = {pending:['Chưa treo','s-pending','#dc2626'], submitted:['Chờ duyệt','s-submitted','#2563eb'], approved:['Đã duyệt','s-approved','#0f6b4f'], rejected:['Cần treo lại','s-rejected','#f59e0b']};
-const S = { workers: [], points: [], subs: [], allWorkers: [], allPoints: [], allSubs: [], workerShops: {}, myShop: (() => { try { return localStorage.getItem('pw_my_shop') || ''; } catch (e) { return ''; } })(), venues: [], activeWorker: (() => { try { return localStorage.getItem('pw_active_worker') || ''; } catch (e) { return ''; } })(), radius: 50, tab: 'overview', filter: 'pending', flash: null };
+const S = { workers: [], points: [], subs: [], allWorkers: [], allPoints: [], allSubs: [], workerShops: {}, myShop: (() => { try { return localStorage.getItem('pw_my_shop') || ''; } catch (e) { return ''; } })(), venues: [], activeWorker: (() => { try { return localStorage.getItem('pw_active_worker') || ''; } catch (e) { return ''; } })(), radius: 50, tab: 'overview', filter: 'pending', pstatus: '', flash: null };
 let map = null;
 
 /* ---------- Đăng nhập ---------- */
@@ -159,26 +161,57 @@ function applyFilter() {
 }
 
 /* ---------- Khung chính ---------- */
-const TABS = [['overview', 'Tổng quan'], ['venues', 'Shop / Trung Tâm'], ['workers', 'Nhân viên'], ['points', 'Điểm treo'], ['map', 'Bản đồ'], ['review', 'Duyệt ảnh'], ['settings', 'Cài đặt']];
+const TABS = [['overview', 'Tổng quan'], ['venues', 'Shop / Trung Tâm'], ['workers', 'Nhân viên'], ['points', 'Điểm treo phướn'], ['map', 'Bản đồ'], ['review', 'Duyệt ảnh'], ['settings', 'Cài đặt']];
 function render() {
   if (map) { map.remove(); map = null; }
   const pendingReview = S.subs.filter(x => x.review === 'pending').length;
   $('#app').innerHTML = `
     <div class="hdr"><div><h1>Quản lý treo phướn</h1><div class="tagline">Theo dõi tiến độ, duyệt ảnh, quản lý shop</div></div>
-      <div class="row"><label><b>Shop/ Trung Tâm</b> <select id="myshop"><option value="">Tất cả shop</option>${[...new Set([...S.venues.map(v => v.name), ...S.allPoints.map(p => p.shop)].filter(Boolean))].map(s => `<option value="${esc(s)}" ${s === S.myShop ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
+      <div class="row"><label for="myshop"><b>Shop/ Trung Tâm</b></label>
+        <div class="shoppick"><input id="myshop" value="${esc(S.myShop)}" placeholder="Tất cả shop (gõ để tìm)" title="${esc(S.myShop)}" autocomplete="off" spellcheck="false"><div class="vlist" id="shoplist" hidden></div></div>
         <button class="ghost" id="refresh">Tải lại</button><button class="ghost" id="out">Đăng xuất</button></div></div>
     <div class="tabs">${TABS.map(([k, l]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-tab="${k}">${l}${k === 'review' && pendingReview ? ` (${pendingReview})` : ''}</button>`).join('')}</div>
     ${S.flash ? `<div class="msg ${S.flash.t}">${esc(S.flash.m)}</div>` : ''}
     <div id="content"></div>`;
   S.flash = null;
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; render(); });
-  $('#myshop').onchange = e => {
-    S.myShop = e.target.value; try { localStorage.setItem('pw_my_shop', S.myShop); } catch (x) {}
+  setupShopPick($('#myshop'), $('#shoplist'), { names: shopNames, current: () => S.myShop, emptyLabel: 'Tất cả shop', pick: v => {
+    S.myShop = v; try { localStorage.setItem('pw_my_shop', v); } catch (x) {}
     applyFilter(); render();
-  };
+  } });
   $('#refresh').onclick = async () => { await loadAll(); render(); };
   $('#out').onclick = async () => { S.authed = false; await sb.auth.signOut(); renderLogin(); };
   ({ overview: tabOverview, map: tabMap, review: tabReview, venues: tabVenues, points: tabPoints, workers: tabWorkers, settings: tabSettings })[S.tab]();
+}
+// Ô chọn shop có tìm kiếm: bấm để xem danh sách, gõ để tìm theo tên hoặc địa chỉ (không cần dấu).
+// names: danh sách shop; current: shop đang chọn; emptyLabel: dòng "không chọn shop nào"; pick: gọi khi chọn.
+function setupShopPick(inp, list, { names, current, emptyLabel, pick: onPick }) {
+  let items = [], at = 0;
+  const pick = v => { list.hidden = true; onPick(v); };
+  const mark = () => [...list.children].forEach((el, i) => { el.classList.toggle('on', i === at); if (i === at && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); });
+  const show = q => {
+    const k = norm(q), found = names().filter(s => !k || norm(s + ' ' + venueAddr(s)).includes(k));
+    items = k ? found : ['', ...found];
+    at = k ? 0 : Math.max(0, items.indexOf(current()));
+    list.innerHTML = items.map((s, i) => `<div class="vitem" data-i="${i}">${s ? `<b>${esc(s)}</b>${venueAddr(s) ? `<div class="muted">${esc(venueAddr(s))}</div>` : ''}` : esc(emptyLabel)}</div>`).join('') || '<div class="vitem muted">Không tìm thấy shop nào.</div>';
+    list.hidden = false;
+    if (items.length) mark();
+  };
+  const close = () => { list.hidden = true; inp.value = current(); };
+  inp.onfocus = inp.onclick = () => { if (list.hidden) { show(''); inp.select(); } };
+  inp.oninput = () => show(inp.value);
+  inp.onblur = close;
+  inp.onkeydown = e => {
+    if (e.key === 'Escape') { close(); inp.blur(); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (list.hidden) return show('');
+      at = Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1))); mark();
+    }
+    if (e.key === 'Enter' && !e.isComposing && !list.hidden && items.length) { e.preventDefault(); pick(items[at]); }
+  };
+  list.onmousedown = e => e.preventDefault(); // giữ con trỏ trong ô để danh sách không đóng trước khi bấm chọn
+  list.onclick = e => { const el = e.target.closest('[data-i]'); if (el) pick(items[+el.dataset.i]); };
 }
 const flash = (t, m) => { S.flash = { t, m }; };
 const venueAddr = name => ((S.venues.find(v => v.name === name) || {}).address) || '';
@@ -232,7 +265,7 @@ function tabOverview() {
     </div>
     <div class="card"><div class="row spread"><b>Tiến độ hoàn thành</b><span>${total ? Math.round(done / total * 100) : 0}%</span></div>
       <div class="bar" style="margin-top:6px"><i style="width:${total ? done / total * 100 : 0}%"></i></div>
-      ${unassigned ? `<div class="msg warn">Còn ${unassigned} điểm chưa giao cho ai (tab Điểm treo).</div>` : ''}
+      ${unassigned ? `<div class="msg warn">Còn ${unassigned} điểm chưa giao cho ai (tab Điểm treo phướn).</div>` : ''}
       ${outRange ? `<div class="msg err">${outRange} ảnh chờ duyệt có vị trí ngoài bán kính ${S.radius} m.</div>` : ''}</div>
     <div class="card"><h2>Bản đồ</h2><div id="map"></div>
       <div class="row muted" style="margin-top:6px">${Object.entries(STATUS).map(([k, v]) => `<span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${v[2]}"></span> ${v[0]}</span>`).join('')}</div></div>
@@ -676,14 +709,30 @@ function tabPoints() {
         <button class="ghost" id="pv">Xem trước trên bản đồ</button>
         <button id="imp" ${S.myShop && shopWorkers(S.myShop).length ? '' : 'disabled'} title="${S.myShop ? (shopWorkers(S.myShop).length ? '' : 'Shop này chưa có nhân viên: vào tab Nhân viên thêm và gắn nhân viên với shop trước') : 'Chọn Shop/ Trung Tâm ở đầu trang trước'}">Nhập vào hệ thống</button><button class="ghost" id="tplx">Tải file mẫu Excel</button></div><div id="impmsg"></div><div id="pvbox"></div></div>
     <div class="card"><div class="row spread"><h2>Danh sách ${S.points.length} điểm</h2>
-      <div class="row"><button class="ghost" id="exp">Xuất CSV</button></div></div>
-      <div class="tablewrap"><table><tr><th>Shop / Trung Tâm</th><th>Phướn</th><th>Địa chỉ</th><th>Giao cho</th><th>Trạng thái</th><th>Khoảng cách</th><th></th></tr>
+      <div class="row"><label>Lọc trạng thái <select id="pfs"><option value="">Tất cả</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${S.pstatus === k ? 'selected' : ''}>${v[0]} (${S.points.filter(p => p.status === k).length})</option>`).join('')}</select></label>
+        <span class="muted" id="pcount"></span><button class="ghost" id="exp">Xuất CSV</button></div></div>
+      <div class="tablewrap"><table><tr><th>Shop / Trung Tâm</th><th>Địa chỉ</th><th>Phướn</th><th>Nhân sự</th><th>Trạng thái</th><th>Khoảng cách</th><th>Maps</th></tr>
       ${S.points.map(p => { const s = latestSub(p.id);
-        return `<tr><td>${esc(p.shop || '—')}</td><td><b>${esc(pl(p.id))}</b></td><td>${esc(p.address || pl(p.name))}${p.address && p.name && pl(p.name) !== pl(p.id) ? `<div class="muted">${esc(pl(p.name))}</div>` : ''}</td>
+        return `<tr data-pst="${esc(p.status)}"><td>${esc(p.shop || '—')}</td><td>${esc(p.address || pl(p.name))}${p.address && p.name && pl(p.name) !== pl(p.id) ? `<div class="muted">${esc(pl(p.name))}</div>` : ''}</td><td><b>${esc(pl(p.id))}</b></td>
         <td>${p.worker_id ? `<b>${esc(workerName(p.worker_id))}</b>` : '<span class="muted">chưa có nhân viên</span>'}</td>
         <td>${chip(p.status)}</td><td>${s && s.distance_m != null ? Math.round(s.distance_m) + ' m' : '—'}</td>
         <td style="white-space:nowrap"><a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">Maps</a></td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">Chưa có điểm nào. Nhập danh sách ở trên.</td></tr>'}
+      <tr id="pnone" style="display:none"><td colspan="7" class="muted">Không có điểm nào ở trạng thái này.</td></tr>
       </table></div></div>`;
+  // Lọc danh sách theo trạng thái (nhớ lựa chọn khi vẽ lại trang)
+  const filterP = () => {
+    S.pstatus = $('#pfs').value;
+    let n = 0;
+    document.querySelectorAll('[data-pst]').forEach(tr => {
+      const show = !S.pstatus || tr.dataset.pst === S.pstatus;
+      tr.style.display = show ? '' : 'none';
+      if (show) n++;
+    });
+    $('#pcount').textContent = S.pstatus ? `${n}/${S.points.length} điểm` : '';
+    $('#pnone').style.display = S.pstatus && !n && S.points.length ? '' : 'none';
+  };
+  $('#pfs').onchange = filterP;
+  filterP();
   $('#file').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try { $('#csv').value = await fileToText(f); } catch (err) { $('#impmsg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; return; }
@@ -759,9 +808,12 @@ const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b =>
 const shopNames = () => [...new Set([...S.venues.map(v => v.name), ...S.allPoints.map(p => p.shop)].filter(Boolean))];
 function tabWorkers() {
   const base = location.href.replace(/admin\.html.*$/, '');
+  const freeShops = () => shopNames().filter(s => !shopWorkers(s)[0]); // shop chưa có nhân viên
+  let chosen = freeShops().includes(S.myShop) ? S.myShop : '';
   $('#content').innerHTML = `
     <div class="card"><h2>Thêm nhân viên treo</h2><div class="row">
-      <label><b>Shop</b> <select id="wshop"><option value="">— chọn shop —</option>${shopNames().filter(s => !shopWorkers(s)[0]).map(s => `<option value="${esc(s)}" ${s === S.myShop ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
+      <label for="wshop"><b>Shop</b></label>
+      <div class="shoppick"><input id="wshop" value="${esc(chosen)}" placeholder="— chọn shop (gõ để tìm) —" autocomplete="off" spellcheck="false"><div class="vlist" id="wshoplist" hidden></div></div>
       <span class="muted" id="wshopaddr" style="max-width:360px">${S.myShop && venueAddr(S.myShop) && !shopWorkers(S.myShop)[0] ? 'Địa chỉ: ' + esc(venueAddr(S.myShop)) : ''}</span>
       <input id="wn" placeholder="Họ tên"><input id="wp" placeholder="Số điện thoại"><button id="add">Thêm và tạo mã</button></div></div>
     <div class="card"><div class="row spread"><h2>Nhân viên</h2>${S.workers.some(w => !S.workerShops[w.id]) ? `<button class="bad" id="delfree">Xóa ${S.workers.filter(w => !S.workerShops[w.id]).length} nhân viên chưa gắn shop</button>` : ''}</div><p class="muted">Gửi cho mỗi người link <code data-copy="${esc(base)}" title="Bấm đúp để sao chép" style="cursor:copy">${esc(base)}</code> và mã đăng nhập của họ. <span class="muted">(bấm đúp chuột vào link hoặc mã để sao chép)</span></p>
@@ -771,7 +823,10 @@ function tabWorkers() {
         <td>${esc(w.name)}</td><td>${esc(w.phone || '')}</td><td><code data-copy="${esc(w.code)}" title="Bấm đúp để sao chép" style="cursor:copy">${esc(w.code)}</code></td>
         <td>${S.points.filter(p => p.worker_id === w.id).length}</td><td>${S.workerShops[w.id] ? '' : `<button class="bad" data-delw="${w.id}" title="Chỉ xóa được nhân viên chưa gắn shop">Xóa</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Chưa có nhân viên.</td></tr>'}
       </table></div></div>`;
-  $('#wshop').onchange = () => { const a = venueAddr($('#wshop').value); $('#wshopaddr').textContent = a ? 'Địa chỉ: ' + a : ''; };
+  setupShopPick($('#wshop'), $('#wshoplist'), { names: freeShops, current: () => chosen, emptyLabel: '— chọn shop —', pick: v => {
+    chosen = v; $('#wshop').value = v;
+    const a = venueAddr(v); $('#wshopaddr').textContent = a ? 'Địa chỉ: ' + a : '';
+  } });
   // Xóa nhân viên chưa gắn shop (một người, hoặc tất cả). Cần nhập lại mật khẩu quản lý.
   const delWorkers = async ids => {
     ids = ids.filter(id => !S.workerShops[id]); if (!ids.length) return;
