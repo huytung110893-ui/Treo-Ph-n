@@ -278,7 +278,7 @@ function tabOverview() {
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
   const pts = S.points.filter(p => p.lat != null);
   pts.forEach(p => L.circleMarker([p.lat, p.lng], { radius: 8, color: '#fff', weight: 1.5, fillColor: STATUS[p.status][2], fillOpacity: .95 })
-    .bindPopup(`<b>${esc(pl(p.id))}</b> ${esc(pl(p.name))}<br>${STATUS[p.status][0]} · ${esc(workerName(p.worker_id))}`).addTo(map));
+    .bindPopup(`<b>${esc(pl(p.id) + pName(p.id, p.name))}</b><br>${STATUS[p.status][0]} · ${esc(workerName(p.worker_id))}`).addTo(map));
   const vb = addVenues(map, S.myShop), ob = pts.map(p => [p.lat, p.lng]).concat(vb);
   ob.length ? map.fitBounds(ob, { padding: [30, 30] }) : map.setView([10.78, 106.7], 11);
 }
@@ -315,7 +315,7 @@ function tabMap() {
       const col = colorOf(p);
       L.circleMarker([p.lat, p.lng], { radius: 9, color: '#fff', weight: 2, fillColor: col, fillOpacity: .95 })
         .bindTooltip(pl(p.id), { permanent: true, direction: 'right', offset: [8, 0], className: 'lbl' })
-        .bindPopup(`<b>${esc(pl(p.id))} · ${esc(pl(p.name))}</b><br>${esc(p.address || '')}<br>${STATUS[p.status][0]} · ${esc(workerName(p.worker_id))}<br>
+        .bindPopup(`<b>${esc(pl(p.id) + pName(p.id, p.name))}</b><br>${esc(p.address || '')}<br>${STATUS[p.status][0]} · ${esc(workerName(p.worker_id))}<br>
           <a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">Mở Google Maps</a>`).addTo(layer);
     });
     const vb = addVenues(vlayer, fsh || S.myShop);
@@ -349,7 +349,7 @@ async function tabReview() {
     const d = s.distance_m == null ? '—' : Math.round(s.distance_m) + ' m';
     return `<div class="card sub" data-sub="${s.id}" style="margin:0">
       ${urlMap[s.photo_path] ? `<a href="${esc(urlMap[s.photo_path])}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(urlMap[s.photo_path])}" alt=""></a>` : '<div class="muted">Không tải được ảnh</div>'}
-      <div class="row spread" style="margin-top:8px"><b>${esc(pl(s.point_id))} · ${esc(pl(p.name || ''))}</b>${chip(s.review === 'pending' ? 'submitted' : s.review)}</div>
+      <div class="row spread" style="margin-top:8px"><b>${esc(pl(s.point_id) + pName(s.point_id, p.name))}</b>${chip(s.review === 'pending' ? 'submitted' : s.review)}</div>
       <div><b>Shop:</b> ${esc(shopOf(s))}</div>
       <div class="muted">${esc(workerName(s.worker_id))} ·${new Date(s.taken_at).toLocaleString('vi-VN')}</div>
       <div>Cách điểm Maps: <span class="${s.in_range ? 'okc' : 'flag'}">${d}</span> · GPS ±${s.accuracy_m == null ? '?' : Math.round(s.accuracy_m)} m</div>
@@ -523,6 +523,8 @@ const hav = (a, b) => { const R = 6371000, r = x => x * Math.PI / 180;
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(h))); };
 // Mỗi shop đánh số phướn riêng, bắt đầu từ P1. Mã lưu trong hệ thống có đuôi riêng của shop (vd P1_k3f9a) để không trùng giữa các shop; màn hình chỉ hiện "P1".
 const pl = id => String(id ?? '').replace(/_[a-z0-9]{5}$/, '');
+// Chỉ ghi thêm tên điểm khi tên khác mã, tránh hiện lặp "P1 · P1"
+const pName = (id, name) => name && pl(name) !== pl(id) ? ' · ' + pl(name) : '';
 const shopKey = s => { let h = 5381; for (const ch of String(s)) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0; return h.toString(36).padStart(5, '0').slice(-5); };
 const nextPointNum = shop => S.allPoints.filter(p => (p.shop || '') === (shop || '')).reduce((m, p) => { const x = /^P(\d+)(?:_[a-z0-9]{5})?$/.exec(p.id); return x ? Math.max(m, +x[1]) : m; }, 0) + 1;
 function parseCSV(text) {
@@ -751,10 +753,10 @@ function tabPoints() {
     if (!all.length) return;
     map = baseMap('map');
     S.points.forEach(p => L.circleMarker([p.lat, p.lng], { radius: 6, color: '#fff', weight: 1, fillColor: '#8a9690', fillOpacity: .9 })
-      .bindTooltip(pl(p.id), { className: 'lbl' }).bindPopup(`Đã có: <b>${esc(pl(p.id))}</b> ${esc(pl(p.name))}${p.shop ? ' · ' + esc(p.shop) : ''}`).addTo(map));
+      .bindTooltip(pl(p.id), { className: 'lbl' }).bindPopup(`Đã có: <b>${esc(pl(p.id) + pName(p.id, p.name))}</b>${p.shop ? ' · ' + esc(p.shop) : ''}`).addTo(map));
     const mk = (p, col, tag) => L.circleMarker([p.lat, p.lng], { radius: 9, color: '#fff', weight: 2, fillColor: col, fillOpacity: .95 })
       .bindTooltip(tag === 'Trùng' ? rowTag(p) : pl(p.id), { permanent: true, direction: 'right', offset: [8, 0], className: 'lbl' })
-      .bindPopup(`${tag}: <b>${esc(tag === 'Trùng' ? rowTag(p) : pl(p.id))} · ${esc(pl(p.name))}</b><br>${esc(p.address || '')}`).addTo(map);
+      .bindPopup(`${tag}: <b>${esc((tag === 'Trùng' ? rowTag(p) : pl(p.id)) + pName(p.id, p.name))}</b><br>${esc(p.address || '')}`).addTo(map);
     r.fresh.forEach(p => mk(p, '#2563eb', 'Mới'));
     r.dupes.forEach(d => mk(d.p, '#dc2626', 'Trùng'));
     map.fitBounds(all.map(p => [p.lat, p.lng]), { padding: [30, 30] });
