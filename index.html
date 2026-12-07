@@ -71,12 +71,12 @@ const STATUS = {pending:['Chưa treo','s-pending'], submitted:['Chờ duyệt','
 const MAX_PHOTO_AGE_MS = 15 * 60 * 1000;
 
 let code = '', data = null, pos = null, geoErr = '', view = 'login', current = null, shot = null, mode = 'near';
-// Chế độ xem danh sách: near = tất cả, gần tôi nhất trước; todo = chưa treo (kể cả cần treo lại); done = đã treo (đã gửi + đã duyệt)
+// Chế độ xem danh sách: near = tất cả, gần tôi nhất trước; todo = chưa treo (kể cả cần treo lại); done = đã treo (đã gửi + đã duyệt); approved = hoàn tất (quản lý đã duyệt)
 const isTodo = p => p.status === 'pending' || p.status === 'rejected';
 // Mã điểm trong hệ thống có đuôi riêng của shop (vd P1_ab12cd) để 2 shop đều bắt đầu từ P1. Người treo chỉ thấy "P1".
 const pl = id => String(id ?? '').replace(/_[a-z0-9]{5}$/, '');
-let shopInfo = { shop: '', address: '' };
-const MODES = [['near', 'Gần tôi nhất', () => true], ['todo', 'Chưa treo', isTodo], ['done', 'Đã treo', p => !isTodo(p)]];
+let shopInfo = { shop: '', address: '', target: 0 };
+const MODES = [['near', 'Gần tôi nhất', () => true], ['todo', 'Chưa treo', isTodo], ['done', 'Đã treo', p => !isTodo(p)], ['approved', 'Hoàn tất', p => p.status === 'approved']];
 try { code = localStorage.getItem('pw_code') || ''; } catch (e) {}
 
 function dist(lat1, lng1, lat2, lng2) {
@@ -133,7 +133,7 @@ async function login(c) {
   renderList();
   startPolling();
 }
-// Lấy tên shop + địa chỉ của nhân viên (hàm worker_shop trên Supabase, xem nang-cap-hien-thi-shop.sql); không có thì lấy từ dữ liệu điểm
+// Lấy tên shop, địa chỉ, số phướn triển khai (bên quản lý đã điền) của nhân viên (hàm worker_shop trên Supabase, xem nang-cap-hien-thi-shop.sql); không có thì lấy từ dữ liệu điểm
 async function loadShopInfo() {
   let s = '', a = '';
   try { const { data: r, error } = await sb.rpc('worker_shop', { p_code: code }); if (!error && r) { s = r.shop || ''; a = r.address || ''; } } catch (e) {}
