@@ -70,7 +70,7 @@ const sb = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const STATUS = {pending:['Chưa treo','s-pending'], submitted:['Chờ duyệt','s-submitted'], approved:['Đã duyệt','s-approved'], rejected:['Cần treo lại','s-rejected']};
-const MAX_PHOTO_AGE_MS = 15 * 60 * 1000;
+const MAX_PHOTO_AGE_MS = 5 * 60 * 1000;
 
 let code = '', data = null, pos = null, geoErr = '', view = 'login', current = null, shot = null, mode = 'near';
 // Chế độ xem danh sách: near = tất cả, gần tôi nhất trước; todo = chưa treo (kể cả cần treo lại); done = đã treo (đã gửi + đã duyệt); approved = hoàn tất (quản lý đã duyệt)
