@@ -279,8 +279,7 @@ function tabOverview() {
       ${S.workers.map(w => { const ps = S.points.filter(p => p.worker_id === w.id);
         return `<tr><td>${esc(w.name)}</td><td>${ps.length}</td><td>${ps.filter(p => p.status !== 'pending').length}</td><td>${ps.filter(p => p.status === 'approved').length}</td><td>${ps.filter(p => p.status === 'rejected').length}</td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">Chưa có nhân viên.</td></tr>'}
     </table></div></div>`;
-  map = L.map('map');
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+  map = baseMap('map');
   const pts = S.points.filter(p => p.lat != null);
   pts.forEach(p => L.circleMarker([p.lat, p.lng], { radius: 8, color: '#fff', weight: 1.5, fillColor: STATUS[p.status][2], fillOpacity: .95 })
     .bindPopup(`<b>${esc(pl(p.id) + pName(p.id, p.name))}</b><br>${STATUS[p.status][0]} · ${esc(workerName(p.worker_id))}`).addTo(map));
@@ -290,9 +289,17 @@ function tabOverview() {
 
 /* ---------- Bản đồ các điểm ---------- */
 const WCOL = ['#2563eb', '#dc2626', '#16a34a', '#9333ea', '#ea580c', '#0891b2', '#be185d', '#65a30d', '#4f46e5', '#a16207'];
+// Mặc định là ảnh vệ tinh (kèm tên đường, địa danh); nút ở góc phải trên cho phép đổi về bản đồ đường phố
 function baseMap(el) {
   const m = L.map(el);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
+  const esri = (name, opt) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${name}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 19, maxNativeZoom: 18, ...opt });
+  const satellite = L.layerGroup([
+    esri('World_Imagery', { attribution: 'Ảnh vệ tinh © Esri, Maxar, Earthstar Geographics' }),
+    esri('Reference/World_Transportation'),
+    esri('Reference/World_Boundaries_and_Places')
+  ]).addTo(m);
+  const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
+  L.control.layers({ 'Vệ tinh': satellite, 'Đường phố': street }).addTo(m);
   return m;
 }
 function tabMap() {
