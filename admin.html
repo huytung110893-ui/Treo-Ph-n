@@ -100,7 +100,7 @@ const sb = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const STATUS = {pending:['Chưa treo','s-pending','#dc2626'], submitted:['Chờ duyệt','s-submitted','#2563eb'], approved:['Đã duyệt','s-approved','#0f6b4f'], rejected:['Cần treo lại','s-rejected','#f59e0b']};
-const S = { workers: [], points: [], subs: [], allWorkers: [], allPoints: [], allSubs: [], workerShops: {}, myShop: (() => { try { return localStorage.getItem('pw_my_shop') || ''; } catch (e) { return ''; } })(), venues: [], activeWorker: (() => { try { return localStorage.getItem('pw_active_worker') || ''; } catch (e) { return ''; } })(), radius: 50, tab: 'overview', filter: 'pending', pstatus: '', flash: null };
+const S = { workers: [], points: [], subs: [], allWorkers: [], allPoints: [], allSubs: [], workerShops: {}, myShop: (() => { try { return localStorage.getItem('pw_my_shop') || ''; } catch (e) { return ''; } })(), venues: [], activeWorker: (() => { try { return localStorage.getItem('pw_active_worker') || ''; } catch (e) { return ''; } })(), radius: 30, tab: 'overview', filter: 'pending', pstatus: '', flash: null };
 let map = null;
 
 /* ---------- Đăng nhập ---------- */
@@ -150,7 +150,7 @@ async function loadAll() {
   const bad = [w, p, s, st].find(r => r.error);
   if (bad) { S.flash = { t: 'err', m: 'Lỗi tải dữ liệu: ' + bad.error.message }; return; }
   S.allWorkers = w.data; S.allPoints = p.data.slice().sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true })); S.allSubs = s.data;
-  const r = st.data.find(x => x.key === 'radius_m'); S.radius = r ? Number(r.value) : 50;
+  const r = st.data.find(x => x.key === 'radius_m'); S.radius = r ? Number(r.value) : 30;
   const v = st.data.find(x => x.key === 'venues'); try { S.venues = v ? JSON.parse(v.value) : []; } catch (e) { S.venues = []; }
   const ws = st.data.find(x => x.key === 'worker_shops'); try { S.workerShops = ws ? JSON.parse(ws.value) : {}; } catch (e) { S.workerShops = {}; }
   applyFilter();
@@ -794,7 +794,7 @@ function tabPoints() {
       <div class="row" style="margin-bottom:8px;align-items:flex-start">
         ${S.myShop ? `<div class="vchip" id="vchip"><div id="vchipname"><div>Nhà thuốc: <b>${esc(S.myShop)}</b></div><div>Địa chỉ: ${esc(((S.venues.find(v => v.name === S.myShop) || {}).address) || '—')}</div></div></div>` : '<span class="muted">Chọn <b>Shop/ Trung Tâm</b> ở đầu trang để nhập điểm.</span>'}
         <div class="row" style="margin-left:auto">
-          <label>Coi là trùng nếu cách nhau ≤ <input id="dup" type="number" min="0" max="500" value="20" style="width:70px"> m</label>
+          <label>Coi là trùng nếu cách nhau ≤ <input id="dup" type="number" min="0" max="500" value="50" style="width:70px"> m</label>
           <label><input type="checkbox" id="allowdup"> Vẫn nhập điểm trùng vị trí</label></div></div>
       ${S.myShop && !shopWorkers(S.myShop).length ? `<div class="msg warn">${esc(S.myShop)} chưa có nhân viên nên chưa nhập được điểm. Vào tab <b>Nhân viên</b>, thêm nhân viên và chọn shop này cho họ.</div>` : ''}
       <textarea id="csv" placeholder="dia_chi,link_maps"></textarea>
