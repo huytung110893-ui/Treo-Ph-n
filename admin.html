@@ -299,8 +299,8 @@ function tabOverview() {
   const outRange = S.subs.filter(s => s.review === 'pending' && s.in_range === false).length;
   $('#content').innerHTML = `
     <div class="stats">
-      <div class="stat">Số phướn triển khai<b>${target || '—'}</b></div>
       <div class="stat">Số lượng shop<b>${S.myShop ? 1 : shopNames().length}</b></div>
+      <div class="stat">Số phướn triển khai<b>${target || '—'}</b></div>
       <div class="stat">Tổng điểm<b>${total}${target ? '/' + target : ''}</b></div>
       <div class="stat">Đã duyệt<b style="color:var(--brand)">${c.approved}</b></div>
       <div class="stat">Chờ duyệt<b style="color:#1e40af">${c.submitted}</b></div>
