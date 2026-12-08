@@ -88,6 +88,9 @@ h1[style]::before{color:#23805f;-webkit-text-fill-color:#23805f}
 .hero h1::before,h1[style]::before{animation:ai-fade 5s ease-in-out infinite}
 @keyframes ai-fade{0%,100%{opacity:.15;transform:scale(.85);text-shadow:none}50%{opacity:1;transform:scale(1.3);text-shadow:0 0 12px rgba(110,231,183,.95)}}
 @media (prefers-reduced-motion:reduce){.hero h1::before,h1[style]::before{animation:none}}
+/* Ngôi sao nằm ngang hàng với chữ Xin chào */
+.hero h1{display:flex;align-items:center}
+.hero h1::before{flex:none;line-height:24px}
 </style>
 </head>
 <body>
