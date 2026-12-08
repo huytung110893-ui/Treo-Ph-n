@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0f6b4f">
+<meta name="theme-color" content="#2a8566">
 <title>Treo phướn</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232a8566'/%3E%3Cpath d='M14 5l3 8 8 3-8 3-3 8-3-8-8-3 8-3z' fill='white'/%3E%3Cpath d='M24 4l1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2z' fill='%236ee7b7'/%3E%3C/svg%3E">
 <style>
 :root{--bg:#f1f5f3;--card:#fff;--fg:#17211d;--muted:#5d6b65;--line:#e1e8e4;--brand:#0f6b4f;--brand-d:#0a4f3a;--brand-l:#e8efec;
 --warn:#b45309;--bad:#b42318;--ok:#0f6b4f;--blue:#1d4ed8;--shadow:0 1px 2px rgba(16,40,31,.06),0 4px 14px rgba(16,40,31,.07)}
@@ -57,6 +58,36 @@ a.link{color:var(--blue)}
 .mode.on{background:var(--brand);color:#fff;box-shadow:0 2px 8px rgba(15,107,79,.35)}
 .quota{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:6px 0 0;padding:6px 12px;border-radius:10px;background:rgba(255,255,255,.16);font-weight:700;font-size:15px}
 .quota b{font-size:24px;line-height:1.3;font-variant-numeric:tabular-nums}
+
+/* ===== LOOK AI: chỉ đổi màu sắc, hiệu ứng. Xóa khối này là về gần như giao diện cũ ===== */
+:root{--bg:#f1f5f3;--fg:#17211d;--muted:#5d6b65;--line:#e1e8e4;--brand:#23805f;--brand-d:#1d6b50;--brand-l:#e8efec;
+--shadow:0 1px 2px rgba(16,40,31,.06),0 8px 24px rgba(16,40,31,.09);--grad:linear-gradient(135deg,#23805f,#2c8a69)}
+body{min-height:100vh;background:radial-gradient(600px 420px at 0% 0%,rgba(15,107,79,.09),transparent 70%),radial-gradient(560px 420px at 100% 12%,rgba(23,149,111,.1),transparent 70%),var(--bg);background-attachment:fixed}
+.card{background:rgba(255,255,255,.92);border-radius:20px}
+.hero{background:radial-gradient(260px 150px at 100% 0%,rgba(52,211,153,.45),transparent 70%),radial-gradient(240px 170px at 0% 100%,rgba(76,181,143,.55),transparent 70%),#2a8566;border:1px solid rgba(167,243,208,.35);border-radius:20px;padding:12px 14px;box-shadow:0 12px 30px rgba(10,79,58,.2)}
+.hero .bar>i{background:linear-gradient(90deg,#6ee7b7,#d1fae5,#fff);box-shadow:0 0 10px rgba(52,211,153,.8)}
+.quota{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16)}
+button,.btn{background:var(--grad);box-shadow:0 4px 14px rgba(10,79,58,.2);border-radius:14px}
+input[type=text]{border-color:#cfd9d4;border-radius:14px;background:#fff}
+input[type=text]:focus{box-shadow:0 0 0 3px rgba(15,107,79,.25),0 0 18px rgba(52,211,153,.35)}
+.modes{background:rgba(255,255,255,.75);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-radius:16px}
+.mode.on{background:var(--grad);box-shadow:0 3px 12px rgba(10,79,58,.2)}
+.bar>i{background:linear-gradient(90deg,#2c8a69,#4cb58f)}
+.alert.ok{border-color:var(--ok)}
+h1[style]{font-weight:900;background:linear-gradient(90deg,#1d6b50,#23805f,#3aa57f);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+/* Biểu tượng AI bên trái tiêu đề */
+.hero h1::before,h1[style]::before{content:"✦";display:inline-block;margin-right:8px;width:24px;height:24px;text-align:center;border-radius:8px;font-size:15px;font-weight:800;line-height:1.5;vertical-align:middle;white-space:nowrap;box-shadow:0 0 12px rgba(52,211,153,.6);background:linear-gradient(135deg,#d1fae5,#6ee7b7);color:#1d6b50;-webkit-text-fill-color:#1d6b50}
+/* Màu đậm / nhạt chạy liên tục từ trái qua phải */
+.hero{background:linear-gradient(90deg,#17604a,#52ad8b,#17604a) 0 0/200% 100%;animation:ai-flow 6s linear infinite}
+button,.btn,.mode.on{background:linear-gradient(90deg,#1d6b50,#3d9a79,#1d6b50) 0 0/200% 100%;animation:ai-flow 4s linear infinite}
+@keyframes ai-flow{from{background-position:200% 0}to{background-position:0 0}}
+@media (prefers-reduced-motion:reduce){.hero,button,.btn,.mode.on,.hero h1::before,h1[style]::before{animation:none}}
+/* Chỉ ngôi sao, không khung: mờ rồi hiện rõ */
+.hero h1::before,h1[style]::before{background:none;box-shadow:none;border-radius:0;font-size:22px;color:#d1fae5;-webkit-text-fill-color:#d1fae5}
+h1[style]::before{color:#23805f;-webkit-text-fill-color:#23805f}
+.hero h1::before,h1[style]::before{animation:ai-fade 5s ease-in-out infinite}
+@keyframes ai-fade{0%,100%{opacity:.15;transform:scale(.85);text-shadow:none}50%{opacity:1;transform:scale(1.3);text-shadow:0 0 12px rgba(110,231,183,.95)}}
+@media (prefers-reduced-motion:reduce){.hero h1::before,h1[style]::before{animation:none}}
 </style>
 </head>
 <body>
