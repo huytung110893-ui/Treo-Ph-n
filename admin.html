@@ -122,6 +122,9 @@ button,.btn,.tab.on,.tab.on:hover{background:linear-gradient(90deg,#1d6b50,#3d9a
 @media (prefers-reduced-motion:reduce){.hdr h1::before,.login h1::before{animation:none}}
 /* Trang quản lý: ngôi sao nằm cao hơn chữ */
 .hdr h1::before{position:relative;top:-11px;margin-right:4px}
+/* Màn đăng nhập: ngôi sao ngang hàng với tiêu đề */
+.login h1{display:flex;justify-content:center;align-items:center}
+.login h1::before{flex:none;line-height:24px}
 </style>
 </head>
 <body>
