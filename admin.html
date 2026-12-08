@@ -529,13 +529,13 @@ function tabVenues() {
       <div class="row" style="margin:8px 0"><label>Lọc <select id="vfs"><option value="">Tất cả</option><option value="run">Đang triển khai</option><option value="done">Đã hoàn tất</option></select></label>
         <label><input type="checkbox" id="vselall"> Chọn tất cả</label><button class="bad" id="vbulk" disabled>Xóa các shop đã chọn (0)</button></div>
       <div class="tablewrap"><table>
-      <tr><th></th><th>Tên</th><th>Địa chỉ</th><th>Ngày khai trương</th><th>Trạng thái</th><th>Số phướn</th><th>Số điểm treo</th><th>Maps</th></tr>
-      ${S.venues.map((v, i) => { const st = venueState(v); return `<tr data-vq="${esc(norm(v.name + ' ' + (v.address || '')))}" data-vst="${st.done ? 'done' : 'run'}"><td><input type="checkbox" data-vsel="${i}"></td><td><b>${esc(v.name)}</b></td><td>${esc(v.address || '')}</td>
+      <tr><th></th><th>Tên</th><th>Ngày khai trương</th><th>Trạng thái</th><th>Số phướn</th><th>Số điểm treo</th><th>Maps</th></tr>
+      ${S.venues.map((v, i) => { const st = venueState(v); return `<tr data-vq="${esc(norm(v.name + ' ' + (v.address || '')))}" data-vst="${st.done ? 'done' : 'run'}"><td><input type="checkbox" data-vsel="${i}"></td><td><b>${esc(v.name)}</b>${v.address ? `<div class="muted">Địa chỉ: ${esc(v.address)}</div>` : ''}</td>
         <td>${v.opening ? esc(fmtD(new Date(+v.opening.slice(0, 4), +v.opening.slice(5, 7) - 1, +v.opening.slice(8, 10)))) : '—'}</td>
         <td><span class="chip ${st.done ? 's-approved' : 's-submitted'}">${st.label}</span><div class="muted">${st.sub}</div></td>
         <td>${v.target || '—'}</td><td>${S.allPoints.filter(p => p.shop === v.name).length}</td>
         <td>${v.lat != null && !inVN(v.lat, v.lng) ? '<div class="flag">Ngoài Việt Nam, hãy xóa và thêm lại</div>' : ''}<a href="${esc(v.link || 'https://www.google.com/maps/search/?api=1&query=' + v.lat + ',' + v.lng)}" target="_blank" rel="noopener">Maps</a></td>
-        </tr>`; }).join('') || '<tr><td colspan="8" class="muted">Chưa có shop hoặc trung tâm nào.</td></tr>'}
+        </tr>`; }).join('') || '<tr><td colspan="7" class="muted">Chưa có shop hoặc trung tâm nào.</td></tr>'}
     </table></div></div>`;
   const save = async (list, okMsg) => {
     const { error } = await sb.from('settings').upsert({ key: 'venues', value: JSON.stringify(list) });
