@@ -351,12 +351,7 @@ function tabOverview() {
       ${unassigned ? `<div class="msg warn">Còn ${unassigned} điểm chưa giao cho ai (tab Điểm treo phướn).</div>` : ''}
       ${outRange ? `<div class="msg err">${outRange} ảnh chờ duyệt có vị trí ngoài bán kính ${S.radius} m.</div>` : ''}</div>
     <div class="card"><h2>Bản đồ</h2><div id="map"></div>
-      <div class="row muted" style="margin-top:6px">${Object.entries(STATUS).map(([k, v]) => `<span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${v[2]}"></span> ${v[0]}</span>`).join('')}</div></div>
-    <div class="card"><h2>Theo nhân viên</h2><div class="tablewrap"><table>
-      <tr><th>Nhân viên</th><th>Được giao</th><th>Đã gửi</th><th>Đã duyệt</th><th>Cần treo lại</th></tr>
-      ${S.workers.map(w => { const ps = S.points.filter(p => p.worker_id === w.id);
-        return `<tr><td>${esc(w.name)}</td><td>${ps.length}</td><td>${ps.filter(p => p.status !== 'pending').length}</td><td>${ps.filter(p => p.status === 'approved').length}</td><td>${ps.filter(p => p.status === 'rejected').length}</td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">Chưa có nhân viên.</td></tr>'}
-    </table></div></div>`;
+      <div class="row muted" style="margin-top:6px">${Object.entries(STATUS).map(([k, v]) => `<span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${v[2]}"></span> ${v[0]}</span>`).join('')}</div></div>`;
   map = baseMap('map');
   const pts = S.points.filter(p => p.lat != null);
   pts.forEach(p => L.circleMarker([p.lat, p.lng], { radius: 8, color: '#fff', weight: 1.5, fillColor: STATUS[p.status][2], fillOpacity: .95 })
