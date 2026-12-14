@@ -154,6 +154,8 @@ function startGps() {
 /* ---------- Tuyến đường của điểm ---------- */
 // Tra theo tọa độ trên OpenStreetMap, cùng cách với cột "Maps / Tuyến đường" ở app quản lý. Kết quả lưu trên máy nên mỗi tọa độ chỉ tra một lần.
 const streetKey = p => (+p.lat).toFixed(5) + ',' + (+p.lng).toFixed(5);
+// Ghi chú dùng khi file Excel để trống (giữ giống ở admin.html)
+const DEFAULT_NOTE = 'Phướn treo thẳng, cách mặt đất 1m-1,2m, bên phải đường hướng về shop';
 // Viết đầy đủ tên tuyến đường, không để chữ viết tắt (giữ giống hệt đoạn này ở admin.html)
 const ABBR = [['QL', 'Quốc lộ'], ['TL', 'Tỉnh lộ'], ['ĐT', 'Đường tỉnh'], ['HL', 'Hương lộ'], ['ĐH', 'Đường huyện'], ['TP', 'Thành phố'], ['TX', 'Thị xã'], ['TT', 'Thị trấn'], ['KDC', 'Khu dân cư'], ['KĐT', 'Khu đô thị'], ['KCN', 'Khu công nghiệp'], ['CMT8', 'Cách Mạng Tháng Tám']];
 const fullStreet = name => ABBR.reduce((s, [a, full]) => s.replace(new RegExp('(^|[\\s,(\\-])' + a + '(?:\\.\\s*|\\s+|(?=\\d)|(?=$|[,)]))', 'g'), '$1' + full + ' '), String(name || '').normalize('NFC'))
@@ -267,7 +269,7 @@ function renderList() {
       return `<div class="card" data-id="${esc(p.id)}" data-st="${esc(p.status)}">
         <div class="row spread"><h2>${esc(pl(p.id))}${p.name && pl(p.name) !== pl(p.id) ? ' · ' + esc(pl(p.name)) : ''}</h2><span class="chip ${cls}">${label}</span></div>
         <div class="muted" data-street="${streetKey(p)}">${streetHtml(streetKey(p))}</div>
-        ${p.note ? `<div class="muted">Vị trí treo: ${esc(p.note)}</div>` : ''}
+        <div class="muted">Ghi chú: ${esc(p.note || DEFAULT_NOTE)}</div>
         ${p.status === 'rejected' && p.review_note ? `<div class="alert err">Lý do từ chối: ${esc(p.review_note)}</div>` : ''}
         <div class="row spread" style="margin-top:8px">
           <span>Cách bạn <span class="dist" data-dist="${esc(p.id)}">${fmtDist(distTo(p))}</span></span>
@@ -295,7 +297,7 @@ function openCapture(id) {
     <div class="card">
       <h2>${esc(pl(current.id))}${current.name && pl(current.name) !== pl(current.id) ? ' · ' + esc(pl(current.name)) : ''}</h2>
       <div class="muted" data-street="${streetKey(current)}">${streetHtml(streetKey(current))}</div>
-      ${current.note ? `<div class="muted">Vị trí treo: ${esc(current.note)}</div>` : ''}
+      <div class="muted">Ghi chú: ${esc(current.note || DEFAULT_NOTE)}</div>
     </div>
     <div class="card">
       <div class="gps"><span>Cách điểm: <span class="dist" id="cdist">…</span></span><span id="cacc" class="muted"></span></div>
