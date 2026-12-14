@@ -1006,7 +1006,7 @@ function tabPoints() {
         <span class="muted" id="pcount"></span><button class="ghost" id="exp">Xuất CSV</button></div></div>
       <div class="tablewrap"><table><tr><th>Shop / Trung Tâm</th><th>Phướn</th><th>Nhân sự</th><th>Trạng thái</th><th>Khoảng cách</th><th>Maps / Tuyến đường</th><th>Ghi chú</th></tr>
       ${S.points.map(p => { const s = latestSub(p.id);
-        return `<tr data-pk="${streetKey(p)}"><td>${esc(p.shop || '—')}</td><td><b>${esc(pl(p.id))}</b>${p.name && pl(p.name) !== pl(p.id) ? `<div class="muted">${esc(pl(p.name))}</div>` : ''}</td>
+        return `<tr data-pk="${streetKey(p)}"><td style="min-width:200px">${esc(p.shop || '—')}${venueAddr(p.shop) ? `<div class="muted">Địa chỉ: ${esc(venueAddr(p.shop))}</div>` : ''}</td><td><b>${esc(pl(p.id))}</b>${p.name && pl(p.name) !== pl(p.id) ? `<div class="muted">${esc(pl(p.name))}</div>` : ''}</td>
         <td>${p.worker_id ? `<b>${esc(workerName(p.worker_id))}</b>` : '<span class="muted">chưa có nhân viên</span>'}</td>
         <td>${chip(p.status)}</td><td>${s && s.distance_m != null ? Math.round(s.distance_m) + ' m' : '—'}</td>
         <td><a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">Maps</a> / <span data-street="${streetKey(p)}">${streetHtml(streetKey(p))}</span></td><td style="min-width:220px">${esc(p.note || DEFAULT_NOTE)}</td></tr>`; }).join('') || '<tr><td colspan="7"class="muted">Chưa có điểm nào. Nhập danh sách ở trên.</td></tr>'}
