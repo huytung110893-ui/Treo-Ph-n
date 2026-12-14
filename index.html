@@ -110,12 +110,12 @@ const STATUS = {pending:['Chưa treo','s-pending'], submitted:['Chờ duyệt','
 const MAX_PHOTO_AGE_MS = 5 * 60 * 1000;
 
 let code = '', data = null, pos = null, geoErr = '', view = 'login', current = null, shot = null, mode = 'near';
-// Chế độ xem danh sách: near = "Điểm gần nhất": tất cả, điểm gần trước; todo = chưa treo (kể cả cần treo lại); done = đã treo (đã gửi + đã duyệt); approved = hoàn tất (quản lý đã duyệt)
+// Chế độ xem danh sách: near = "Điểm gần nhất": chỉ MỘT điểm chưa treo (kể cả cần treo lại) gần bạn nhất; todo = chưa treo (kể cả cần treo lại); done = đã treo (đã gửi + đã duyệt); approved = hoàn tất (quản lý đã duyệt)
 const isTodo = p => p.status === 'pending' || p.status === 'rejected';
 // Mã điểm trong hệ thống có đuôi riêng của shop (vd P1_ab12cd) để 2 shop đều bắt đầu từ P1. Người treo chỉ thấy "P1".
 const pl = id => String(id ?? '').replace(/_[a-z0-9]{5}$/, '');
 let shopInfo = { shop: '', address: '', target: 0 };
-const MODES = [['near', 'Điểm gần nhất',() => true], ['todo', 'Chưa treo', isTodo], ['done', 'Đã treo', p => !isTodo(p)], ['approved', 'Hoàn tất', p => p.status === 'approved']];
+const MODES = [['near', 'Điểm gần nhất', isTodo], ['todo', 'Chưa treo', isTodo], ['done', 'Đã treo', p => !isTodo(p)], ['approved', 'Hoàn tất', p => p.status === 'approved']];
 try { code = localStorage.getItem('pw_code') || ''; } catch (e) {}
 
 function dist(lat1, lng1, lat2, lng2) {
@@ -125,6 +125,11 @@ function dist(lat1, lng1, lat2, lng2) {
 }
 const fmtDist = m => m == null ? '…' : (m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1) + ' km');
 const distTo = p => pos ? dist(pos.lat, pos.lng, p.lat, p.lng) : null;
+// Xếp điểm gần bạn nhất lên đầu (chưa có GPS thì xếp theo mã). Tab "Điểm gần nhất" chỉ lấy điểm đầu tiên.
+const listPoints = m => {
+  const list = data.points.filter(m[2]).sort((a, b) => ((distTo(a) ?? 1e12) - (distTo(b) ?? 1e12)) || a.id.localeCompare(b.id, undefined, { numeric: true }));
+  return m[0] === 'near' ? list.slice(0, 1) : list;
+};
 
 /* ---------- GPS ---------- */
 let gpsStarted = false;
@@ -136,12 +141,48 @@ function startGps() {
     const first = !pos;
     pos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() };
     geoErr = '';
-    if (first && view === 'list') renderList(); else refreshLive();
+    // Đi chuyển làm điểm gần nhất đổi thì vẽ lại để hiện đúng điểm đó
+    const moved = view === 'list' && mode === 'near' && data && listPoints(MODES[0])[0]?.id !== $('[data-id]')?.dataset.id;
+    if (view === 'list' && (first || moved)) renderList(); else refreshLive();
   }, e => {
     geoErr = e.code === 1 ? 'Bạn chưa cho phép vị trí. Hãy bật Vị trí (GPS) cho trình duyệt rồi tải lại trang.'
                           : 'Chưa lấy được vị trí. Hãy ra chỗ thoáng và bật GPS độ chính xác cao.';
     refreshLive();
   }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+}
+
+/* ---------- Tuyến đường của điểm ---------- */
+// Tra theo tọa độ trên OpenStreetMap, cùng cách với cột "Maps / Tuyến đường" ở app quản lý. Kết quả lưu trên máy nên mỗi tọa độ chỉ tra một lần.
+const streetKey = p => (+p.lat).toFixed(5) + ',' + (+p.lng).toFixed(5);
+// Viết đầy đủ tên tuyến đường, không để chữ viết tắt (giữ giống hệt đoạn này ở admin.html)
+const ABBR = [['QL', 'Quốc lộ'], ['TL', 'Tỉnh lộ'], ['ĐT', 'Đường tỉnh'], ['HL', 'Hương lộ'], ['ĐH', 'Đường huyện'], ['TP', 'Thành phố'], ['TX', 'Thị xã'], ['TT', 'Thị trấn'], ['KDC', 'Khu dân cư'], ['KĐT', 'Khu đô thị'], ['KCN', 'Khu công nghiệp'], ['CMT8', 'Cách Mạng Tháng Tám']];
+const fullStreet = name => ABBR.reduce((s, [a, full]) => s.replace(new RegExp('(^|[\\s,(\\-])' + a + '(?:\\.\\s*|\\s+|(?=\\d)|(?=$|[,)]))', 'g'), '$1' + full + ' '), String(name || '').normalize('NFC'))
+  .replace(/(^|[\s,(\-])Đ(?:\.\s*|\s+(?=\S{2}))/g, '$1Đường ').replace(/(^|[\s,(\-])P\.\s*/g, '$1Phường ').replace(/(^|[\s,(\-])Q\.\s*/g, '$1Quận ')
+  .replace(/\s+([,)])/g, '$1').trim();
+const streets = (() => { try { return JSON.parse(localStorage.getItem('pw_streets')) || {}; } catch (e) { return {}; } })();
+const streetHtml = (key, waiting = 'Đang tra tuyến đường…') => key in streets ? esc(fullStreet(streets[key]) || 'Chưa rõ tuyến đường') : waiting;
+const paintStreets = waiting => document.querySelectorAll('[data-street]').forEach(el => el.innerHTML = streetHtml(el.dataset.street, waiting));
+let streetBusy = false;
+async function fillStreets() {
+  if (streetBusy) return;
+  streetBusy = true;
+  try {
+    let p;
+    // Dịch vụ miễn phí chỉ cho khoảng 1 lượt mỗi giây
+    while (data && (p = data.points.find(x => x.lat != null && !(streetKey(x) in streets)))) {
+      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&accept-language=vi&lat=${p.lat}&lon=${p.lng}`);
+      if (!r.ok) throw new Error('mã ' + r.status);
+      const a = (await r.json()).address || {};
+      streets[streetKey(p)] = a.road || a.pedestrian || a.square || '';
+      try { localStorage.setItem('pw_streets', JSON.stringify(streets)); } catch (e) {}
+      paintStreets();
+      await new Promise(done => setTimeout(done, 1100));
+    }
+  } catch (e) {
+    paintStreets('Chưa tra được tuyến đường'); // mất mạng hoặc dịch vụ từ chối: lần vẽ lại sau sẽ tra tiếp
+  } finally {
+    streetBusy = false;
+  }
 }
 
 /* ---------- Đăng nhập ---------- */
@@ -210,8 +251,7 @@ function renderList() {
   const all = data.points;
   const done = all.filter(p => !isTodo(p)).length;
   const sel = MODES.find(m => m[0] === mode) || MODES[0];
-  // Trong mọi chế độ đều xếp điểm gần bạn nhất lên đầu (chưa có GPS thì xếp theo mã)
-  const pts = all.filter(sel[2]).sort((a, b) => ((distTo(a) ?? 1e12) - (distTo(b) ?? 1e12)) || a.id.localeCompare(b.id, undefined, { numeric: true }));
+  const pts = listPoints(sel);
   $('#app').innerHTML = `
     <div class="hero"><div class="top" style="align-items:flex-start"><div>${shopInfo.shop ? `<div class="muted" style="font-weight:700">${esc(shopInfo.shop)}</div>` : ''}
       ${shopInfo.address ? `<div class="muted">Địa chỉ: ${esc(shopInfo.address)}</div>` : ''}
@@ -219,14 +259,14 @@ function renderList() {
       <div style="display:flex;flex-direction:column;gap:5px"><button class="ghost" id="logout">Đăng xuất</button><button class="ghost" id="reload">Làm mới</button></div></div>
     ${shopInfo.target ? `<div class="quota"><span>Số phướn phải treo</span><b>${shopInfo.target}</b></div>` : ''}
     <div class="bar" style="margin:6px 0 0;height:5px"><i style="width:${(shopInfo.target || all.length) ? Math.min(100, done / (shopInfo.target || all.length) * 100) : 0}%"></i></div></div>
-    <div class="modes">${MODES.map(m => `<button class="mode ${m[0] === sel[0] ? 'on' : ''}" data-mode="${m[0]}">${m[1]} (${all.filter(m[2]).length})</button>`).join('')}</div>
+    <div class="modes">${MODES.map(m => `<button class="mode ${m[0] === sel[0] ? 'on' : ''}" data-mode="${m[0]}">${m[1]} (${listPoints(m).length})</button>`).join('')}</div>
     <div id="geo"></div>
     ${pts.length ? '' : `<div class="card muted">${all.length ? 'Không có điểm nào trong mục này.' : 'Bạn chưa được giao điểm nào.'}</div>`}
     ${pts.map(p => {
       const [label, cls] = STATUS[p.status] || STATUS.pending;
       return `<div class="card" data-id="${esc(p.id)}" data-st="${esc(p.status)}">
         <div class="row spread"><h2>${esc(pl(p.id))}${p.name && pl(p.name) !== pl(p.id) ? ' · ' + esc(pl(p.name)) : ''}</h2><span class="chip ${cls}">${label}</span></div>
-        <div class="muted">${esc(p.address || '')}</div>
+        <div class="muted" data-street="${streetKey(p)}">${streetHtml(streetKey(p))}</div>
         ${p.note ? `<div class="muted">Vị trí treo: ${esc(p.note)}</div>` : ''}
         ${p.status === 'rejected' && p.review_note ? `<div class="alert err">Lý do từ chối: ${esc(p.review_note)}</div>` : ''}
         <div class="row spread" style="margin-top:8px">
@@ -243,6 +283,7 @@ function renderList() {
   document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { mode = b.dataset.mode; renderList(); });
   document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openCapture(b.dataset.open));
   refreshLive();
+  fillStreets();
 }
 
 /* ---------- Chụp ảnh ---------- */
@@ -253,7 +294,7 @@ function openCapture(id) {
       <a class="btn ghost" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${current.lat},${current.lng}">Dẫn đường</a></div>
     <div class="card">
       <h2>${esc(pl(current.id))}${current.name && pl(current.name) !== pl(current.id) ? ' · ' + esc(pl(current.name)) : ''}</h2>
-      <div class="muted">${esc(current.address || '')}</div>
+      <div class="muted" data-street="${streetKey(current)}">${streetHtml(streetKey(current))}</div>
       ${current.note ? `<div class="muted">Vị trí treo: ${esc(current.note)}</div>` : ''}
     </div>
     <div class="card">

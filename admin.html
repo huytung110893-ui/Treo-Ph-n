@@ -641,8 +641,13 @@ function tabVenues() {
 /* ---------- Tuyến đường đại diện của điểm (tra theo tọa độ trên OpenStreetMap) ---------- */
 // Kết quả được lưu vào bảng settings (khóa "streets") nên mỗi tọa độ chỉ phải tra một lần.
 const streetKey = p => (+p.lat).toFixed(5) + ',' + (+p.lng).toFixed(5);
+// Viết đầy đủ tên tuyến đường, không để chữ viết tắt (giữ giống hệt đoạn này ở index.html)
+const ABBR = [['QL', 'Quốc lộ'], ['TL', 'Tỉnh lộ'], ['ĐT', 'Đường tỉnh'], ['HL', 'Hương lộ'], ['ĐH', 'Đường huyện'], ['TP', 'Thành phố'], ['TX', 'Thị xã'], ['TT', 'Thị trấn'], ['KDC', 'Khu dân cư'], ['KĐT', 'Khu đô thị'], ['KCN', 'Khu công nghiệp'], ['CMT8', 'Cách Mạng Tháng Tám']];
+const fullStreet = name => ABBR.reduce((s, [a, full]) => s.replace(new RegExp('(^|[\\s,(\\-])' + a + '(?:\\.\\s*|\\s+|(?=\\d)|(?=$|[,)]))', 'g'), '$1' + full + ' '), String(name || '').normalize('NFC'))
+  .replace(/(^|[\s,(\-])Đ(?:\.\s*|\s+(?=\S{2}))/g, '$1Đường ').replace(/(^|[\s,(\-])P\.\s*/g, '$1Phường ').replace(/(^|[\s,(\-])Q\.\s*/g, '$1Quận ')
+  .replace(/\s+([,)])/g, '$1').trim();
 const streetHtml = (key, waiting = 'đang tra…') => key in S.streets
-  ? (S.streets[key] ? esc(S.streets[key]) : '<span class="muted">chưa rõ tuyến đường</span>')
+  ? (S.streets[key] ? esc(fullStreet(S.streets[key])) : '<span class="muted">chưa rõ tuyến đường</span>')
   : `<span class="muted">${waiting}</span>`;
 const paintStreets = waiting => document.querySelectorAll('[data-street]').forEach(el => el.innerHTML = streetHtml(el.dataset.street, waiting));
 async function lookupStreet(p) {
@@ -879,20 +884,20 @@ function tabPoints() {
           <label>Coi là trùng nếu cách nhau ≤ <input id="dup" type="number" min="0" max="500" value="50" style="width:70px"> m</label>
           <label><input type="checkbox" id="allowdup"> Vẫn nhập điểm trùng vị trí</label></div></div>
       ${S.myShop && !shopWorkers(S.myShop).length ? `<div class="msg warn">${esc(S.myShop)} chưa có nhân viên nên chưa nhập được điểm. Vào tab <b>Nhân viên</b>, thêm nhân viên và chọn shop này cho họ.</div>` : ''}
-      <textarea id="csv" placeholder="dia_chi,link_maps"></textarea>
+      <textarea id="csv" placeholder="toa_do,link_maps"></textarea>
       <div class="row" style="margin-top:8px"><input type="file" id="file" accept=".xlsx,.xls,.csv,.txt,text/csv">
         <button class="ghost" id="pv">Xem trước trên bản đồ</button>
         <button id="imp" ${S.myShop && shopWorkers(S.myShop).length ? '' : 'disabled'} title="${S.myShop ? (shopWorkers(S.myShop).length ? '' : 'Shop này chưa có nhân viên: vào tab Nhân viên thêm và gắn nhân viên với shop trước') : 'Chọn Shop/ Trung Tâm ở đầu trang trước'}">Nhập vào hệ thống</button><button class="ghost" id="tplx">Tải file mẫu Excel</button></div><div id="impmsg"></div><div id="pvbox"></div></div>
     <div class="card"><div class="row spread"><h2>Danh sách ${S.points.length} điểm</h2>
       <div class="row"><label>Lọc trạng thái <select id="pfs"><option value="">Tất cả</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${S.pstatus === k ? 'selected' : ''}>${v[0]} (${S.points.filter(p => p.status === k).length})</option>`).join('')}</select></label>
         <span class="muted" id="pcount"></span><button class="ghost" id="exp">Xuất CSV</button></div></div>
-      <div class="tablewrap"><table><tr><th>Shop / Trung Tâm</th><th>Địa chỉ</th><th>Phướn</th><th>Nhân sự</th><th>Trạng thái</th><th>Khoảng cách</th><th>Maps / Tuyến đường</th></tr>
+      <div class="tablewrap"><table><tr><th>Shop / Trung Tâm</th><th>Phướn</th><th>Nhân sự</th><th>Trạng thái</th><th>Khoảng cách</th><th>Maps / Tuyến đường</th></tr>
       ${S.points.map(p => { const s = latestSub(p.id);
-        return `<tr data-pst="${esc(p.status)}"><td>${esc(p.shop || '—')}</td><td>${esc(p.address || pl(p.name))}${p.address && p.name && pl(p.name) !== pl(p.id) ? `<div class="muted">${esc(pl(p.name))}</div>` : ''}</td><td><b>${esc(pl(p.id))}</b></td>
+        return `<tr data-pst="${esc(p.status)}"><td>${esc(p.shop || '—')}</td><td><b>${esc(pl(p.id))}</b>${p.name && pl(p.name) !== pl(p.id) ? `<div class="muted">${esc(pl(p.name))}</div>` : ''}</td>
         <td>${p.worker_id ? `<b>${esc(workerName(p.worker_id))}</b>` : '<span class="muted">chưa có nhân viên</span>'}</td>
         <td>${chip(p.status)}</td><td>${s && s.distance_m != null ? Math.round(s.distance_m) + ' m' : '—'}</td>
-        <td><a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">Maps</a> / <span data-street="${streetKey(p)}">${streetHtml(streetKey(p))}</span></td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">Chưa có điểm nào. Nhập danh sách ở trên.</td></tr>'}
-      <tr id="pnone" style="display:none"><td colspan="7" class="muted">Không có điểm nào ở trạng thái này.</td></tr>
+        <td><a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">Maps</a> / <span data-street="${streetKey(p)}">${streetHtml(streetKey(p))}</span></td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">Chưa có điểm nào. Nhập danh sách ở trên.</td></tr>'}
+      <tr id="pnone" style="display:none"><td colspan="6"class="muted">Không có điểm nào ở trạng thái này.</td></tr>
       </table></div></div>`;
   // Lọc danh sách theo trạng thái (nhớ lựa chọn khi vẽ lại trang)
   const filterP = () => {
@@ -937,10 +942,10 @@ function tabPoints() {
   };
   $('#tplx').onclick = () => {
     if (typeof XLSX === 'undefined') { $('#impmsg').innerHTML = '<div class="msg err">Chưa tải được thư viện Excel, hãy thử lại khi có mạng.</div>'; return; }
-    const ws = XLSX.utils.aoa_to_sheet([['STT', 'dia_chi', 'toa_do', 'link_maps'],
-      [1, '12 Lê Lợi, Q1', '10.7769, 106.7009', ''],
-      [2, '117 Phan Đình Phùng, Vinh', '18.6658, 105.6710', '']]);
-    ws['!cols'] = [6, 40, 30, 60].map(wch => ({ wch }));
+    const ws = XLSX.utils.aoa_to_sheet([['STT', 'toa_do', 'link_maps'],
+      [1, '10.7769, 106.7009', ''],
+      [2, '18.6658, 105.6710', '']]);
+    ws['!cols'] = [6, 30, 60].map(wch => ({ wch }));
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Diem treo'); XLSX.writeFile(wb, 'mau-diem-treo.xlsx');
   };
   $('#imp').onclick = async () => {
