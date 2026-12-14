@@ -814,8 +814,18 @@ function analyze(text) {
   const r = importPoints(text, pickedVenue());
   if (r.error) return r;
   const thr = Math.max(0, Number($('#dup').value) || 0);
-  const fresh = [], dupes = [], seen = S.allPoints.slice(), usedStt = new Set();
+  const fresh = [], dupes = [], noStt = [], seen = S.allPoints.slice(), usedStt = new Set();
+  // Số STT đã dùng (điểm đã có của shop và các dòng có STT trong file), để gợi ý số còn trống
+  const taken = new Set([...S.allPoints.map(x => (x.shop || '') + '|' + idNum(x.id)), ...r.ok.filter(p => p._num).map(p => (p.shop || '') + '|' + p._num)]);
   r.ok.forEach(p => {
+    // Thiếu STT (hoặc STT không phải số) thì không cho nhập, gợi ý số trống nhỏ nhất
+    if (p._auto && !p._num) {
+      let n = 1;
+      while (taken.has((p.shop || '') + '|' + n)) n++;
+      taken.add((p.shop || '') + '|' + n);
+      noStt.push({ ...p, _suggest: n });
+      return;
+    }
     // STT là số phướn nên không được trùng với điểm đã có của shop, hoặc với dòng khác trong file
     if (p._auto && p._num) {
       const k = (p.shop || '') + '|' + p._num;
@@ -835,8 +845,10 @@ function analyze(text) {
     fresh.push(p); seen.push(p);
   });
   assignIds(fresh);
-  return { ...r, fresh, dupes };
+  return { ...r, fresh, dupes, noStt };
 }
+const sttText = p => `dòng ${p._row}, tọa độ ${p.lat}, ${p.lng}${p._stt ? ` (ô STT đang ghi "${p._stt}")` : ''}: gợi ý điền STT ${p._suggest}`;
+const noSttHtml = list => list.length ? `<div class="msg err"><b>${list.length} tọa độ thiếu STT nên không được nhập.</b> Điền số vào cột STT rồi chọn lại file:<br>${list.map(p => esc('• ' + sttText(p))).join('<br>')}</div>` : '';
 // Nhập điểm vào đúng shop đang chọn ở ô "Shop/ Trung Tâm"
 const pickedVenue = () => S.myShop;
 // Nhân viên của shop (gắn ở tab Nhân viên): điểm nhập mới tự giao cho họ.
@@ -933,7 +945,7 @@ function tabPoints() {
           <label>Coi là trùng nếu cách nhau ≤ <input id="dup" type="number" min="0" max="500" value="50" style="width:70px"> m</label>
           <label><input type="checkbox" id="allowdup"> Vẫn nhập điểm trùng vị trí</label></div></div>
       ${S.myShop && !shopWorkers(S.myShop).length ? `<div class="msg warn">${esc(S.myShop)} chưa có nhân viên nên chưa nhập được điểm. Vào tab <b>Nhân viên</b>, thêm nhân viên và chọn shop này cho họ.</div>` : ''}
-      <textarea id="csv" placeholder="toa_do,link_maps"></textarea>
+      <textarea id="csv" placeholder="STT,toa_do,link_maps"></textarea>
       <div class="row" style="margin-top:8px"><input type="file" id="file" accept=".xlsx,.xls,.csv,.txt,text/csv">
         <button class="ghost" id="pv">Xem trước trên bản đồ</button>
         <button id="imp" ${S.myShop && shopWorkers(S.myShop).length ? '' : 'disabled'} title="${S.myShop ? (shopWorkers(S.myShop).length ? '' : 'Shop này chưa có nhân viên: vào tab Nhân viên thêm và gắn nhân viên với shop trước') : 'Chọn Shop/ Trung Tâm ở đầu trang trước'}">Nhập vào hệ thống</button><button class="ghost" id="tplx">Tải file mẫu Excel</button></div><div id="impmsg"></div><div id="pvbox"></div></div>
@@ -954,18 +966,19 @@ function tabPoints() {
   $('#file').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try { $('#csv').value = await fileToText(f); } catch (err) { $('#impmsg').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; return; }
-    $('#impmsg').innerHTML = await expandLinks();
+    const note = await expandLinks(), r = analyze($('#csv').value);
+    $('#impmsg').innerHTML = note + (r.error ? `<div class="msg err">${esc(r.error)}</div>` : noSttHtml(r.noStt));
   };
   $('#pv').onclick = async () => {
     const note = await expandLinks();
     const r = analyze($('#csv').value), box = $('#impmsg');
     if (r.error) { box.innerHTML = note + `<div class="msg err">${esc(r.error)}</div>`; $('#pvbox').innerHTML = ''; return; }
-    box.innerHTML = note + `<div class="msg ok">${r.fresh.length} điểm mới (xanh dương).</div>` +
+    box.innerHTML = note + noSttHtml(r.noStt) + `<div class="msg ok">${r.fresh.length} điểm mới (xanh dương).</div>` +
       (r.dupes.length ? `<div class="msg warn">${r.dupes.length} điểm trùng (đỏ), mặc định sẽ không nhập:<br>${r.dupes.map(d => esc(rowTag(d.p) + (d.p.address ? ' (' + d.p.address + ')' : '') + ': ' + d.why)).join('<br>')}</div>` : '') +
       (r.bad.length ? `<div class="msg err">Thiếu hoặc sai tọa độ ${r.bad.length} điểm (cần link Maps hoặc điền lat, lng, phải nằm trong Việt Nam): ${esc(r.bad.join(', '))}</div>` : '');
     if (map) { map.remove(); map = null; }
     $('#pvbox').innerHTML = '<div id="map" style="height:440px;margin-top:8px"></div>';
-    const all = [...S.points, ...r.fresh, ...r.dupes.map(d => d.p)];
+    const all = [...S.points, ...r.fresh, ...r.dupes.map(d => d.p), ...r.noStt];
     if (!all.length) return;
     map = baseMap('map');
     S.points.forEach(p => L.circleMarker([p.lat, p.lng], { radius: 6, color: '#fff', weight: 1, fillColor: '#8a9690', fillOpacity: .9 })
@@ -975,6 +988,9 @@ function tabPoints() {
       .bindPopup(`${tag}: <b>${esc((tag === 'Trùng' ? rowTag(p) : pl(p.id)) + pName(p.id, p.name))}</b><br>${esc(p.address || '')}`).addTo(map);
     r.fresh.forEach(p => mk(p, '#2563eb', 'Mới'));
     r.dupes.forEach(d => mk(d.p, '#dc2626', 'Trùng'));
+    r.noStt.forEach(p => L.circleMarker([p.lat, p.lng], { radius: 9, color: '#fff', weight: 2, fillColor: '#f59e0b', fillOpacity: .95 })
+      .bindTooltip('Thiếu STT (dòng ' + p._row + ')', { permanent: true, direction: 'right', offset: [8, 0], className: 'lbl' })
+      .bindPopup(esc(sttText(p))).addTo(map));
     map.fitBounds(all.map(p => [p.lat, p.lng]), { padding: [30, 30] });
   };
   $('#tplx').onclick = () => {
@@ -1000,11 +1016,11 @@ function tabPoints() {
     chosen.forEach(p => { if (p._auto) p.id = '?' + p._row; });
     assignIds(chosen);
     const rows = distribute(chosen, ws);
-    if (!rows.length) { box.innerHTML = note + `<div class="msg err">Không có điểm mới để nhập. ${r.dupes.length} điểm trùng, ${r.bad.length} điểm thiếu hoặc sai tọa độ${r.bad.length ? ': ' + esc(r.bad.join(', ')) : ''}. Bấm Xem trước để xem chi tiết.</div>`; return; }
+    if (!rows.length) { box.innerHTML = note + noSttHtml(r.noStt) + `<div class="msg err">Không có điểm mới để nhập. ${r.dupes.length} điểm trùng, ${r.bad.length} điểm thiếu hoặc sai tọa độ${r.bad.length ? ': ' + esc(r.bad.join(', ')) : ''}. Bấm Xem trước để xem chi tiết.</div>`; return; }
     const { error } = await sb.from('points').insert(rows.map(({ _row, _stt, _num, _auto, _noname, ...pt }) => pt));
     if (error) { box.innerHTML = `<div class="msg err">${esc(error.message)}${/shop/.test(error.message) ? ' (cần chạy file nang-cap-shop.sql trong Supabase)' : ''}</div>`; return; }
     const skipped = r.dupes.length - extra.length;
-    flash(r.bad.length || skipped ? 'warn' : 'ok', `Đã nhập ${rows.length} điểm` + (ws.length ? ` và giao cho ${ws.map(w => w.name).join(', ')}.` : '. Shop này chưa có nhân viên nên điểm chưa giao (thêm nhân viên cho shop ở tab Nhân viên).') + (skipped ? ` Bỏ qua ${skipped} điểm trùng.` : '') + (r.bad.length ? ` Bỏ qua ${r.bad.length} điểm thiếu hoặc sai tọa độ: ${r.bad.join(', ')}` : ''));
+    flash(r.bad.length || skipped || r.noStt.length ? 'warn' : 'ok',`Đã nhập ${rows.length} điểm` + (ws.length ? ` và giao cho ${ws.map(w => w.name).join(', ')}.` : '. Shop này chưa có nhân viên nên điểm chưa giao (thêm nhân viên cho shop ở tab Nhân viên).') + (skipped ? ` Bỏ qua ${skipped} điểm trùng.` : '') + (r.bad.length ? ` Bỏ qua ${r.bad.length} điểm thiếu hoặc sai tọa độ: ${r.bad.join(', ')}` : '') + (r.noStt.length ? ` KHÔNG nhập ${r.noStt.length} tọa độ thiếu STT: ${r.noStt.map(sttText).join('; ')}.` : ''));
     await loadAll(); render();
   };
   $('#exp').onclick = exportCSV;
