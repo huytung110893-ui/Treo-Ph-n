@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#2a8566">
 <title>Treo phướn</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232a8566'/%3E%3Cpath d='M14 5l3 8 8 3-8 3-3 8-3-8-8-3 8-3z' fill='white'/%3E%3Cpath d='M24 4l1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2z' fill='%236ee7b7'/%3E%3C/svg%3E">
 <style>
 :root{--bg:#f1f5f3;--card:#fff;--fg:#17211d;--muted:#5d6b65;--line:#e1e8e4;--brand:#0f6b4f;--brand-d:#0a4f3a;--brand-l:#e8efec;
@@ -94,6 +95,16 @@ h1[style]::before{color:#23805f;-webkit-text-fill-color:#23805f}
 /* Màn đăng nhập: ngôi sao ngang hàng với tiêu đề */
 h1[style]{display:flex;justify-content:center;align-items:center}
 h1[style]::before{flex:none;line-height:24px}
+/* Hàng ô số phướn phải treo + tab Bản đồ ở ngoài cùng */
+.qrow{display:flex;gap:6px;align-items:stretch;margin:6px 0 0}
+.qrow .quota{margin:0;flex:0 1 auto;justify-content:flex-start;padding:4px 12px;font-size:13px}
+.qrow .quota b{font-size:20px}
+.hero button.maptab{margin-left:auto;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.16);color:#fff;font-size:14px;padding:4px 14px;border-radius:10px;white-space:nowrap;box-shadow:none;animation:none}
+.hero button.maptab.on{background:#fff;color:var(--brand-d)}
+#map{height:max(340px,calc(100vh - 250px));border-radius:16px;border:1px solid var(--line);box-shadow:var(--shadow);z-index:0}
+.pin{width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:2px solid #fff;color:#fff;font:800 13px/1 system-ui,sans-serif;box-shadow:0 1px 5px rgba(0,0,0,.45)}
+.leaflet-popup-content .btn,.leaflet-popup-content button{font-size:13px;padding:8px 10px;margin:8px 4px 0 0}
+.leaflet-popup-content a.btn.ghost{color:var(--brand-d)}
 </style>
 </head>
 <body>
@@ -101,6 +112,7 @@ h1[style]::before{flex:none;line-height:24px}
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="config.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const cfg = window.APP_CONFIG || {};
 const sb = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
@@ -110,7 +122,7 @@ const STATUS = {pending:['Chưa treo','s-pending'], submitted:['Chờ duyệt','
 const MAX_PHOTO_AGE_MS = 5 * 60 * 1000;
 
 let code = '', data = null, pos = null, geoErr = '', view = 'login', current = null, shot = null, mode = 'near';
-// Chế độ xem danh sách: near = "Điểm gần nhất": chỉ MỘT điểm chưa treo (kể cả cần treo lại) gần bạn nhất; todo = chưa treo (kể cả cần treo lại); done = đã treo (đã gửi + đã duyệt); approved = hoàn tất (quản lý đã duyệt)
+// Chế độ xem: map = tab "Bản đồ"; near = "Điểm gần nhất": các điểm chưa treo, điểm gần bạn nhất nằm trên cùng; todo = chưa treo (kể cả cần treo lại); done = đã treo (đã gửi + đã duyệt); approved = hoàn tất (quản lý đã duyệt)
 const isTodo = p => p.status === 'pending' || p.status === 'rejected';
 // Mã điểm trong hệ thống có đuôi riêng của shop (vd P1_ab12cd) để 2 shop đều bắt đầu từ P1. Người treo chỉ thấy "P1".
 const pl = id => String(id ?? '').replace(/_[a-z0-9]{5}$/, '');
@@ -125,11 +137,9 @@ function dist(lat1, lng1, lat2, lng2) {
 }
 const fmtDist = m => m == null ? '…' : (m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1) + ' km');
 const distTo = p => pos ? dist(pos.lat, pos.lng, p.lat, p.lng) : null;
-// Xếp điểm gần bạn nhất lên đầu (chưa có GPS thì xếp theo mã). Tab "Điểm gần nhất" chỉ lấy điểm đầu tiên.
-const listPoints = m => {
-  const list = data.points.filter(m[2]).sort((a, b) => ((distTo(a) ?? 1e12) - (distTo(b) ?? 1e12)) || a.id.localeCompare(b.id, undefined, { numeric: true }));
-  return m[0] === 'near' ? list.slice(0, 1) : list;
-};
+// Tab "Chưa treo" xếp theo số thứ tự (dễ dò với bản đồ). Các tab khác xếp điểm gần bạn nhất lên đầu (chưa có GPS thì xếp theo mã).
+const byCode = (a, b) => pl(a.id).localeCompare(pl(b.id), undefined, { numeric: true });
+const listPoints = m => data.points.filter(m[2]).sort((a, b) => (m[0] === 'todo' ? 0 : (distTo(a) ?? 1e12) - (distTo(b) ?? 1e12)) || byCode(a, b));
 
 /* ---------- GPS ---------- */
 let gpsStarted = false;
@@ -143,7 +153,7 @@ function startGps() {
     geoErr = '';
     // Đi chuyển làm điểm gần nhất đổi thì vẽ lại để hiện đúng điểm đó
     const moved = view === 'list' && mode === 'near' && data && listPoints(MODES[0])[0]?.id !== $('[data-id]')?.dataset.id;
-    if (view === 'list' && (first || moved)) renderList(); else refreshLive();
+    if (view === 'list' && (first || moved)) redrawList(); else refreshLive();
   }, e => {
     geoErr = e.code === 1 ? 'Bạn chưa cho phép vị trí. Hãy bật Vị trí (GPS) cho trình duyệt rồi tải lại trang.'
                           : 'Chưa lấy được vị trí. Hãy ra chỗ thoáng và bật GPS độ chính xác cao.';
@@ -226,7 +236,7 @@ async function loadShopInfo() {
 function logout() {
   if (!confirm('Đăng xuất khỏi mã ' + code + '?')) return;
   try { localStorage.removeItem('pw_code'); } catch (e) {}
-  code = ''; data = null; current = null; shot = null; shopInfo = { shop: '', address: '', target: 0 };
+  code = ''; data = null; current = null; shot = null; mode = 'near'; dropMap(); shopInfo = { shop: '', address: '', target: 0 };
   document.title = 'Treo phướn';
   renderLogin();
 }
@@ -239,7 +249,7 @@ async function pollStatus() {
   if (error || !d || view !== 'list') return;
   const changed = pollSig(d) !== pollSig(data);
   data = d;
-  if (changed) { const y = window.scrollY; renderList(); window.scrollTo(0, y); }
+  if (changed) redrawList();
 }
 function startPolling() {
   if (pollTimer) return;
@@ -247,23 +257,82 @@ function startPolling() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pollStatus(); });
 }
 
+/* ---------- Bản đồ ---------- */
+// Giữ nguyên một bản đồ giữa các lần vẽ lại để không mất chỗ đang xem / mức phóng to
+let map = null, mapBox = null, pinLayer = null, meDot = null, pinSig = '';
+const PIN_COLOR = { pending: '#dc2626', submitted: '#2563eb', approved: '#0f6b4f', rejected: '#d97706' };
+// Số trên bản đồ = số trong mã điểm (P12 → 12), khớp với mã hiện ở danh sách
+const pinNo = p => { const c = pl(p.id), m = c.match(/\d+$/); return m ? String(+m[0]) : c.slice(0, 3); };
+function dropMap() { if (map) map.remove(); map = mapBox = pinLayer = meDot = null; pinSig = ''; }
+function popupHtml(p) {
+  const el = document.createElement('div');
+  el.innerHTML = `<b>${esc(pl(p.id))}${p.name && pl(p.name) !== pl(p.id) ? ' · ' + esc(pl(p.name)) : ''}</b> · ${(STATUS[p.status] || STATUS.pending)[0]}<br>
+    <span data-street="${streetKey(p)}">${streetHtml(streetKey(p))}</span><br>Cách bạn <b>${fmtDist(distTo(p))}</b><br>
+    <a class="btn ghost" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}&travelmode=driving">Dẫn đường</a>
+    ${p.status === 'approved' ? '' : `<button>${isTodo(p) ? 'Chụp ảnh' : 'Chụp lại'}</button>`}`;
+  const b = el.querySelector('button');
+  if (b) b.onclick = () => openCapture(p.id);
+  return el;
+}
+function showMap() {
+  const slot = $('#mapslot');
+  if (!window.L) { slot.innerHTML = '<div class="alert err">Không tải được bản đồ. Kiểm tra mạng rồi tải lại trang.</div>'; return; }
+  const pts = data.points.filter(p => p.lat != null && p.lng != null);
+  if (!map) {
+    mapBox = document.createElement('div'); mapBox.id = 'map';
+    slot.appendChild(mapBox);
+    map = L.map(mapBox);
+    const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+    const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 18, attribution: '© Esri' });
+    L.control.layers({ 'Đường phố': street, 'Vệ tinh': satellite }).addTo(map);
+    pinLayer = L.layerGroup().addTo(map);
+    if (pts.length) map.fitBounds(pts.map(p => [p.lat, p.lng]), { padding: [30, 30], maxZoom: 17 });
+    else map.setView(pos ? [pos.lat, pos.lng] : [16, 107], pos ? 16 : 5);
+  } else {
+    slot.appendChild(mapBox);
+    map.invalidateSize();
+  }
+  // Chỉ vẽ lại điểm khi trạng thái đổi, để khung thông tin đang mở không bị đóng
+  const sig = pts.map(p => [p.id, p.status, p.lat, p.lng].join()).join('|');
+  if (sig !== pinSig) {
+    pinSig = sig;
+    pinLayer.clearLayers();
+    pts.forEach(p => L.marker([p.lat, p.lng], {
+      icon: L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -14],
+        html: `<div class="pin" style="background:${PIN_COLOR[p.status] || PIN_COLOR.pending}">${esc(pinNo(p))}</div>` }),
+      zIndexOffset: isTodo(p) ? 500 : 0
+    }).bindPopup(() => popupHtml(p)).addTo(pinLayer));
+  }
+  paintMe();
+}
+function paintMe() {
+  if (!map || !pos) return;
+  if (meDot) meDot.setLatLng([pos.lat, pos.lng]);
+  else meDot = L.circleMarker([pos.lat, pos.lng], { radius: 8, color: '#fff', weight: 3, fillColor: '#3b82f6', fillOpacity: 1 }).bindTooltip('Bạn đang ở đây').addTo(map);
+}
+
 /* ---------- Danh sách điểm ---------- */
+// Vẽ lại mà không làm trang bị nhảy lên đầu
+function redrawList() { const y = window.scrollY; renderList(); window.scrollTo(0, y); }
 function renderList() {
   view = 'list'; current = null; shot = null;
   const all = data.points;
   const done = all.filter(p => !isTodo(p)).length;
-  const sel = MODES.find(m => m[0] === mode) || MODES[0];
-  const pts = listPoints(sel);
+  const onMap = mode === 'map';
+  const sel = onMap ? null : MODES.find(m => m[0] === mode) || MODES[0];
+  const pts = onMap ? [] : listPoints(sel);
   $('#app').innerHTML = `
     <div class="hero"><div class="top" style="align-items:flex-start"><div>${shopInfo.shop ? `<div class="muted" style="font-weight:700">${esc(shopInfo.shop)}</div>` : ''}
       ${shopInfo.address ? `<div class="muted">Địa chỉ: ${esc(shopInfo.address)}</div>` : ''}
       <h1>Xin chào, ${esc(data.worker.name)}</h1></div>
       <div style="display:flex;flex-direction:column;gap:5px"><button class="ghost" id="logout">Đăng xuất</button><button class="ghost" id="reload">Làm mới</button></div></div>
-    ${shopInfo.target ? `<div class="quota"><span>Số phướn phải treo</span><b>${shopInfo.target}</b></div>` : ''}
+    <div class="qrow">${shopInfo.target ? `<div class="quota"><span>Số phướn phải treo</span><b>${shopInfo.target}</b></div>` : ''}
+      <button class="maptab ${onMap ? 'on' : ''}" data-mode="map"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="vertical-align:-3px;margin-right:5px"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>Bản đồ</button></div>
     <div class="bar" style="margin:6px 0 0;height:5px"><i style="width:${(shopInfo.target || all.length) ? Math.min(100, done / (shopInfo.target || all.length) * 100) : 0}%"></i></div></div>
-    <div class="modes">${MODES.map(m => `<button class="mode ${m[0] === sel[0] ? 'on' : ''}" data-mode="${m[0]}">${m[1]} (${listPoints(m).length})</button>`).join('')}</div>
+    <div class="modes">${MODES.map(m => `<button class="mode ${m[0] === sel?.[0] ? 'on' : ''}" data-mode="${m[0]}">${m[1]} (${listPoints(m).length})</button>`).join('')}</div>
     <div id="geo"></div>
-    ${pts.length ? '' : `<div class="card muted">${all.length ? 'Không có điểm nào trong mục này.' : 'Bạn chưa được giao điểm nào.'}</div>`}
+    ${onMap ? '<div id="mapslot"></div>' : ''}
+    ${onMap || pts.length ? '' : `<div class="card muted">${all.length ? 'Không có điểm nào trong mục này.' : 'Bạn chưa được giao điểm nào.'}</div>`}
     ${pts.map(p => {
       const [label, cls] = STATUS[p.status] || STATUS.pending;
       return `<div class="card" data-id="${esc(p.id)}" data-st="${esc(p.status)}">
@@ -284,6 +353,7 @@ function renderList() {
   $('#logout').onclick = logout;
   document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { mode = b.dataset.mode; renderList(); });
   document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openCapture(b.dataset.open));
+  if (onMap) showMap();
   refreshLive();
   fillStreets();
 }
@@ -321,6 +391,7 @@ function refreshLive() {
   if (view === 'list') {
     const g = $('#geo');
     if (g) g.innerHTML = geoErr ? `<div class="alert err">${esc(geoErr)}</div>` : (pos ? '' : '<div class="alert warn">Đang lấy vị trí GPS…</div>');
+    paintMe();
     data.points.forEach(p => { const el = document.querySelector(`[data-dist="${CSS.escape(p.id)}"]`); if (el) el.textContent = fmtDist(distTo(p)); });
   } else if (view === 'capture' && current) {
     const d = distTo(current), r = data.radius_m;
