@@ -139,7 +139,7 @@ const sb = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const STATUS = {pending:['Chưa treo','s-pending','#dc2626'], submitted:['Chờ duyệt','s-submitted','#2563eb'], approved:['Đã duyệt','s-approved','#0f6b4f'], rejected:['Cần treo lại','s-rejected','#f59e0b']};
-const S = { streets: {}, workers: [], points: [], subs: [], allWorkers: [], allPoints: [], allSubs: [], workerShops: {}, myShop: (() => { try { return localStorage.getItem('pw_my_shop') || ''; } catch (e) { return ''; } })(), venues: [], activeWorker: (() => { try { return localStorage.getItem('pw_active_worker') || ''; } catch (e) { return ''; } })(), radius: 30, tab: 'overview', filter: 'pending', pstatus: '', flash: null };
+const S = { streets: {}, workers: [], points: [], subs: [], allWorkers: [], allPoints: [], allSubs: [], workerShops: {}, myShop: (() => { try { return localStorage.getItem('pw_my_shop') || ''; } catch (e) { return ''; } })(), venues: [], activeWorker: (() => { try { return localStorage.getItem('pw_active_worker') || ''; } catch (e) { return ''; } })(), radius: 30, tab: 'overview', filter: 'pending', proad: '', flash: null };
 let map = null;
 
 /* ---------- Đăng nhập ---------- */
@@ -173,7 +173,7 @@ async function start() {
 // Tổng quan và Duyệt ảnh tự cập nhật mỗi 4 giây khi có thay đổi (nhân viên gửi ảnh, người khác duyệt...). Không làm gì khi bạn đang gõ.
 const dataSig = () => S.allPoints.map(p => p.id + p.status + (p.worker_id || '')).join() + '|' + S.allSubs.map(s => s.id + s.review).join() + '|' + JSON.stringify(S.venues);
 async function autoRefresh() {
-  if (!S.authed || document.hidden || !['overview', 'review'].includes(S.tab)) return;
+  if (!S.authed || document.hidden || !['overview', 'report', 'review'].includes(S.tab)) return;
   const a = document.activeElement; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
   const before = dataSig(); await loadAll();
   if (dataSig() !== before) render();
@@ -211,7 +211,7 @@ function applyFilter() {
 }
 
 /* ---------- Khung chính ---------- */
-const TABS = [['overview', 'Tổng quan'], ['venues', 'Shop / Trung Tâm'], ['workers', 'Nhân viên'], ['points', 'Điểm treo phướn'], ['map', 'Bản đồ'], ['review', 'Duyệt ảnh'], ['settings', 'Cài đặt']];
+const TABS = [['overview', 'Tổng quan'], ['venues', 'Shop / Trung Tâm'], ['workers', 'Nhân viên'], ['points', 'Điểm treo phướn'], ['report', 'Báo Cáo'], ['map', 'Bản đồ'],['review','Duyệt ảnh'], ['settings', 'Cài đặt']];
 function render() {
   if (map) { map.remove(); map = null; }
   const pendingReview = S.subs.filter(x => x.review === 'pending').length;
@@ -231,7 +231,7 @@ function render() {
   } });
   $('#refresh').onclick = async () => { await loadAll(); render(); };
   $('#out').onclick = async () => { S.authed = false; await sb.auth.signOut(); renderLogin(); };
-  ({ overview: tabOverview, map: tabMap, review: tabReview, venues: tabVenues, points: tabPoints, workers: tabWorkers, settings: tabSettings })[S.tab]();
+  ({ overview: tabOverview, map: tabMap, report: tabReport, review: tabReview, venues: tabVenues, points: tabPoints, workers: tabWorkers, settings: tabSettings })[S.tab]();
 }
 // Ô chọn shop có tìm kiếm: bấm để xem danh sách, gõ để tìm theo tên hoặc địa chỉ (không cần dấu).
 // names: danh sách shop; current: shop đang chọn; emptyLabel: dòng "không chọn shop nào"; pick: gọi khi chọn.
@@ -352,10 +352,11 @@ function tabOverview() {
       ${unassigned ? `<div class="msg warn">Còn ${unassigned} điểm chưa giao cho ai (tab Điểm treo phướn).</div>` : ''}
       ${outRange ? `<div class="msg err">${outRange} ảnh chờ duyệt có vị trí ngoài bán kính ${S.radius} m.</div>` : ''}</div>
     <div class="card"><h2>Bản đồ</h2><div id="map"></div>
-      <div class="row muted" style="margin-top:6px">${Object.entries(STATUS).map(([k, v]) => `<span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${v[2]}"></span> ${v[0]}</span>`).join('')}</div></div>`;
+      <div class="row muted" style="margin-top:6px"><span style="display:inline-flex;align-items:center;gap:4px">${CROSS_SVG.replace('class="vcross"', 'class="vcross" style="width:14px;height:14px"')} ${VENUE_LABEL}</span>${Object.entries(STATUS).map(([k, v]) => `<span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${v[2]}"></span> ${v[0]}</span>`).join('')}</div></div>`;
   map = baseMap('map');
   const pts = S.points.filter(p => p.lat != null);
-  pts.forEach(p => L.circleMarker([p.lat, p.lng], { radius: 8, color: '#fff', weight: 1.5, fillColor: STATUS[p.status][2], fillOpacity: .95 })
+  pts.forEach(p => L.circleMarker([p.lat, p.lng], { radius: 9, color: '#fff', weight: 2, fillColor: STATUS[p.status][2], fillOpacity: .95 })
+    .bindTooltip(pl(p.id), { permanent: true, direction: 'right', offset: [8, 0], className: 'lbl' })
     .bindPopup(`<b>${esc(pl(p.id) + pName(p.id, p.name))}</b><br>${STATUS[p.status][0]} · ${esc(workerName(p.worker_id))}`).addTo(map));
   const vb = addVenues(map, S.myShop), ob = pts.map(p => [p.lat, p.lng]).concat(vb);
   ob.length ? map.fitBounds(ob, { padding: [30, 30] }) : map.setView([10.78, 106.7], 11);
@@ -411,6 +412,30 @@ function tabMap() {
   };
   $('#ms').onchange = draw;
   draw();
+}
+
+/* ---------- Báo cáo: gộp điểm treo theo tuyến đường (cùng dữ liệu với tab Điểm treo phướn) ---------- */
+function drawReport(waiting = 'Đang tra tuyến đường…') {
+  const body = $('#rbody'); if (!body) return;
+  const groups = new Map();
+  S.points.slice().sort((a, b) => String(a.shop || '').localeCompare(String(b.shop || ''), 'vi') || pl(a.id).localeCompare(pl(b.id), undefined, { numeric: true })).forEach(p => {
+    const k = streetKey(p);
+    const road = p.lat == null ? 'Chưa rõ tuyến đường' : !(k in S.streets) ? waiting : fullStreet(S.streets[k]) || 'Chưa rõ tuyến đường';
+    const key = JSON.stringify([p.shop || '', road]);
+    if (!groups.has(key)) groups.set(key, { shop: p.shop || '', road, pts: [] });
+    groups.get(key).pts.push(p);
+  });
+  body.innerHTML = [...groups.values()].map((g, i) => `<tr><td>${i + 1}</td>
+    <td><b>${esc(g.road)}</b>${!S.myShop && g.shop ? `<div class="muted">${esc(g.shop)}</div>` : ''}</td>
+    <td><b>${g.pts.length}</b></td>
+    <td>${g.pts.map(p => p.lat == null ? esc(pl(p.id)) : `<a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener" style="display:inline-block;margin:0 14px 4px 0">${esc(pl(p.id))}</a>`).join('')}</td></tr>`).join('')
+    || '<tr><td colspan="4" class="muted">Chưa có điểm nào.</td></tr>';
+}
+function tabReport() {
+  $('#content').innerHTML = `<div class="card"><h2>Báo cáo phướn ${S.myShop ? esc(S.myShop) + ' ' : ''}theo tuyến đường (${S.points.length} phướn)</h2>
+    <div class="tablewrap"><table><thead><tr><th>Stt</th><th>Khu vực / Tuyến đường</th><th>Số phướn treo</th><th>Maps</th></tr></thead><tbody id="rbody"></tbody></table></div></div>`;
+  drawReport();
+  fillStreets();
 }
 
 /* ---------- Duyệt ảnh ---------- */
@@ -656,6 +681,27 @@ async function lookupStreet(p) {
   const a = (await r.json()).address || {};
   return a.road || a.pedestrian || a.square || '';
 }
+// Tên tuyến đường dùng để lọc ('' = chưa tra xong)
+const roadOf = key => key in S.streets ? fullStreet(S.streets[key]) || 'Chưa rõ tuyến đường' : '';
+// Lọc danh sách ở tab Điểm treo phướn theo tuyến đường. Gọi lại mỗi khi tra thêm được tên đường.
+function filterRoads() {
+  const sel = $('#pfr'); if (!sel) return;
+  const counts = new Map();
+  let waiting = false;
+  S.points.forEach(p => { const r = roadOf(streetKey(p)); if (r) counts.set(r, (counts.get(r) || 0) + 1); else waiting = true; });
+  if (S.proad && !counts.has(S.proad)) { if (waiting) counts.set(S.proad, 0); else S.proad = ''; }
+  sel.innerHTML = '<option value="">Tất cả</option>' + [...counts.keys()].sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }))
+    .map(r => `<option value="${esc(r)}">${esc(r)} (${counts.get(r)})</option>`).join('');
+  sel.value = S.proad;
+  let n = 0;
+  document.querySelectorAll('[data-pk]').forEach(tr => {
+    const show = !S.proad || roadOf(tr.dataset.pk) === S.proad;
+    tr.style.display = show ? '' : 'none';
+    if (show) n++;
+  });
+  $('#pcount').textContent = S.proad ? `${n}/${S.points.length} điểm` : '';
+  $('#pnone').style.display = S.proad && !n && S.points.length ? '' : 'none';
+}
 let streetBusy = false;
 // Tra lần lượt các điểm đang hiện mà chưa có tên đường. Dịch vụ miễn phí chỉ cho khoảng 1 lượt mỗi giây.
 async function fillStreets() {
@@ -664,16 +710,19 @@ async function fillStreets() {
   let unsaved = 0;
   const save = async () => { unsaved = 0; await sb.from('settings').upsert({ key: 'streets', value: JSON.stringify(S.streets) }); };
   try {
-    while (S.tab === 'points') {
+    while (S.tab === 'points' || S.tab === 'report') {
       const p = S.points.find(x => x.lat != null && !(streetKey(x) in S.streets));
       if (!p) break;
       S.streets[streetKey(p)] = await lookupStreet(p);
       paintStreets();
+      if (S.tab === 'report') drawReport();
+      else if (document.activeElement !== $('#pfr')) filterRoads();
       if (++unsaved >= 10) await save();
       await new Promise(r => setTimeout(r, 1100));
     }
   } catch (e) {
     paintStreets('chưa tra được'); // mất mạng hoặc dịch vụ từ chối: lần mở lại tab sẽ tra tiếp
+    if (S.tab === 'report') drawReport('Chưa tra được tuyến đường');
   } finally {
     if (unsaved) await save();
     streetBusy = false;
@@ -889,30 +938,18 @@ function tabPoints() {
         <button class="ghost" id="pv">Xem trước trên bản đồ</button>
         <button id="imp" ${S.myShop && shopWorkers(S.myShop).length ? '' : 'disabled'} title="${S.myShop ? (shopWorkers(S.myShop).length ? '' : 'Shop này chưa có nhân viên: vào tab Nhân viên thêm và gắn nhân viên với shop trước') : 'Chọn Shop/ Trung Tâm ở đầu trang trước'}">Nhập vào hệ thống</button><button class="ghost" id="tplx">Tải file mẫu Excel</button></div><div id="impmsg"></div><div id="pvbox"></div></div>
     <div class="card"><div class="row spread"><h2>Danh sách ${S.points.length} điểm</h2>
-      <div class="row"><label>Lọc trạng thái <select id="pfs"><option value="">Tất cả</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${S.pstatus === k ? 'selected' : ''}>${v[0]} (${S.points.filter(p => p.status === k).length})</option>`).join('')}</select></label>
+      <div class="row"><label>Lọc tuyến đường <select id="pfr" style="max-width:260px"></select></label>
         <span class="muted" id="pcount"></span><button class="ghost" id="exp">Xuất CSV</button></div></div>
       <div class="tablewrap"><table><tr><th>Shop / Trung Tâm</th><th>Phướn</th><th>Nhân sự</th><th>Trạng thái</th><th>Khoảng cách</th><th>Maps / Tuyến đường</th></tr>
       ${S.points.map(p => { const s = latestSub(p.id);
-        return `<tr data-pst="${esc(p.status)}"><td>${esc(p.shop || '—')}</td><td><b>${esc(pl(p.id))}</b>${p.name && pl(p.name) !== pl(p.id) ? `<div class="muted">${esc(pl(p.name))}</div>` : ''}</td>
+        return `<tr data-pk="${streetKey(p)}"><td>${esc(p.shop || '—')}</td><td><b>${esc(pl(p.id))}</b>${p.name && pl(p.name) !== pl(p.id) ? `<div class="muted">${esc(pl(p.name))}</div>` : ''}</td>
         <td>${p.worker_id ? `<b>${esc(workerName(p.worker_id))}</b>` : '<span class="muted">chưa có nhân viên</span>'}</td>
         <td>${chip(p.status)}</td><td>${s && s.distance_m != null ? Math.round(s.distance_m) + ' m' : '—'}</td>
         <td><a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">Maps</a> / <span data-street="${streetKey(p)}">${streetHtml(streetKey(p))}</span></td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">Chưa có điểm nào. Nhập danh sách ở trên.</td></tr>'}
-      <tr id="pnone" style="display:none"><td colspan="6"class="muted">Không có điểm nào ở trạng thái này.</td></tr>
+      <tr id="pnone" style="display:none"><td colspan="6" class="muted">Không có điểm nào trên tuyến đường này.</td></tr>
       </table></div></div>`;
-  // Lọc danh sách theo trạng thái (nhớ lựa chọn khi vẽ lại trang)
-  const filterP = () => {
-    S.pstatus = $('#pfs').value;
-    let n = 0;
-    document.querySelectorAll('[data-pst]').forEach(tr => {
-      const show = !S.pstatus || tr.dataset.pst === S.pstatus;
-      tr.style.display = show ? '' : 'none';
-      if (show) n++;
-    });
-    $('#pcount').textContent = S.pstatus ? `${n}/${S.points.length} điểm` : '';
-    $('#pnone').style.display = S.pstatus && !n && S.points.length ? '' : 'none';
-  };
-  $('#pfs').onchange = filterP;
-  filterP();
+  $('#pfr').onchange = e => { S.proad = e.target.value; filterRoads(); };
+  filterRoads();
   fillStreets();
   $('#file').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
