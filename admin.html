@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Quản lý treo phướn</title>
+<title>Quản lý treo phướn Taskforce</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232a8566'/%3E%3Cpath d='M14 5l3 8 8 3-8 3-3 8-3-8-8-3 8-3z' fill='white'/%3E%3Cpath d='M24 4l1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2z' fill='%236ee7b7'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -201,7 +201,7 @@ async function init() {
   data.session ? start() : renderLogin();
 }
 function renderLogin(err) {
-  $('#app').innerHTML = `<div class="card login"><h1>Quản lý treo phướn</h1><p class="muted" style="margin:0 0 12px">Đăng nhập tài khoản quản lý.</p>
+  $('#app').innerHTML = `<div class="card login"><h1>Quản lý treo phướn Taskforce</h1><p class="muted" style="margin:0 0 12px">Đăng nhập tài khoản quản lý.</p>
     <input id="em" type="email" placeholder="Email" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
     <input id="pw" type="password" placeholder="Mật khẩu" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false">
     ${err ? `<div class="msg err">${esc(err)}</div>` : ''}
@@ -267,7 +267,7 @@ function render() {
   if (map) { map.remove(); map = null; }
   const pendingReview = S.subs.filter(x => x.review === 'pending').length;
   $('#app').innerHTML = `
-    <div class="hdr"><div><h1>Quản lý treo phướn</h1></div>
+    <div class="hdr"><div><h1>Quản lý treo phướn Taskforce</h1></div>
       <div class="row"><label for="myshop"><b>Shop/ Trung Tâm</b></label>
         <div class="shoppick"><input id="myshop" value="${esc(S.myShop)}" placeholder="Tìm shop theo tên hoặc địa chỉ" title="${esc(S.myShop)}" autocomplete="off" spellcheck="false"><div class="vlist" id="shoplist" hidden></div></div>
         <button class="ghost" id="refresh">Tải lại</button><button class="ghost" id="out">Đăng xuất</button></div></div>
