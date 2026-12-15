@@ -101,6 +101,12 @@ button,.btn{background:var(--grad);box-shadow:0 3px 10px rgba(10,79,58,.28);bord
 input,select,textarea,.vbox{border-color:#cfd9d4;border-radius:12px}
 input:focus,select:focus,textarea:focus,.vbox:focus-within{box-shadow:0 0 0 3px rgba(15,107,79,.22),0 0 14px rgba(52,211,153,.3)}
 .vbox input{border:0;border-radius:0}.vbox input:focus{box-shadow:none}
+/* Ô tìm shop: khung trắng bo tròn, không biểu tượng */
+.vbox.vsbox{width:300px;height:44px;padding:0 8px 0 14px;border-radius:14px}
+.vsbox input{font-size:15px}.vsbox input::placeholder{color:#6b7280}
+.hdr .shoppick{width:300px}.hdr .shoppick:after{display:none}
+.hdr .shoppick input{height:44px;padding:0 14px;border-radius:14px;font-size:15px}.hdr .shoppick input::placeholder{color:#6b7280}
+@media (max-width:640px){.hdr .shoppick{width:100%}}
 th{background:#f6f9f7}tr:hover td{background:#f7fbf9}
 .vitem:hover{background:#eef5f1}.vitem.on{background:#dcebe4}
 code{background:#eef3f0}
@@ -218,7 +224,7 @@ function render() {
   $('#app').innerHTML = `
     <div class="hdr"><div><h1>Quản lý treo phướn</h1></div>
       <div class="row"><label for="myshop"><b>Shop/ Trung Tâm</b></label>
-        <div class="shoppick"><input id="myshop" value="${esc(S.myShop)}" placeholder="Tất cả shop (gõ để tìm)" title="${esc(S.myShop)}" autocomplete="off" spellcheck="false"><div class="vlist" id="shoplist" hidden></div></div>
+        <div class="shoppick"><input id="myshop" value="${esc(S.myShop)}" placeholder="Tìm shop theo tên hoặc địa chỉ" title="${esc(S.myShop)}" autocomplete="off" spellcheck="false"><div class="vlist" id="shoplist" hidden></div></div>
         <button class="ghost" id="refresh">Tải lại</button><button class="ghost" id="out">Đăng xuất</button></div></div>
     <div class="tabs">${TABS.map(([k, l]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-tab="${k}">${l}${k === 'review' && pendingReview ? ` (${pendingReview})` : ''}</button>`).join('')}</div>
     ${S.flash ? `<div class="msg ${S.flash.t}">${esc(S.flash.m)}</div>` : ''}
@@ -582,7 +588,7 @@ function tabVenues() {
       <div class="row" style="margin-bottom:8px"><input id="vn" placeholder="Tên Shop / Trung Tâm" style="width:240px"><input id="va" placeholder="Địa chỉ" style="flex:1;min-width:240px"><label><b>Số phướn triển khai</b> <input id="vt" class="num" type="number" min="1"></label><label><b>Ngày khai trương</b> <input id="vo" type="date"></label></div>
       <div class="row"><label><b>Tọa độ</b> <input id="vc" placeholder="18.6658, 105.6710" title="Dán nguyên cụm tọa độ copy từ Google Maps" style="width:220px"></label><label style="flex:1;min-width:240px;display:flex;align-items:center;gap:8px"><b style="white-space:nowrap">Link Maps</b> <input id="vl" placeholder="Không bắt buộc" style="flex:1;min-width:140px"></label><button id="vadd">Thêm</button></div><div id="vmsg"></div></div>
     <div class="card"><div class="row spread"><h2>Danh sách (${S.venues.length}) <span class="muted" style="font-size:14px;font-weight:400">${S.venues.filter(v => !venueState(v).done).length} đang triển khai · ${S.venues.filter(v => venueState(v).done).length} hoàn tất</span></h2>
-      <div class="vbox" style="width:320px"><span>🔍</span><input id="vsearch" placeholder="Tìm shop theo tên hoặc địa chỉ..." autocomplete="off"><button type="button" id="vsx" title="Xóa chữ đang gõ">✕</button></div></div>
+      <div class="vbox vsbox"><input id="vsearch" placeholder="Tìm shop theo tên hoặc địa chỉ" autocomplete="off"><button type="button" id="vsx" title="Xóa chữ đang gõ">✕</button></div></div>
       <div class="row" style="margin:8px 0"><label>Lọc <select id="vfs"><option value="">Tất cả</option><option value="run">Đang triển khai</option><option value="done">Đã hoàn tất</option></select></label>
         <label><input type="checkbox" id="vselall"> Chọn tất cả</label><button class="bad" id="vbulk" disabled>Xóa các shop đã chọn (0)</button></div>
       <div class="tablewrap"><table>
