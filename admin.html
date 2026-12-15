@@ -105,7 +105,11 @@ input:focus,select:focus,textarea:focus,.vbox:focus-within{box-shadow:0 0 0 3px 
 .vbox.vsbox{width:300px;height:44px;padding:0 8px 0 14px;border-radius:14px}
 .vsbox input{font-size:15px}.vsbox input::placeholder{color:#6b7280}
 .hdr .shoppick{width:300px}.hdr .shoppick:after{display:none}
-.hdr .shoppick input{height:44px;padding:0 14px;border-radius:14px;font-size:15px}.hdr .shoppick input::placeholder{color:#6b7280}
+.hdr .shoppick input{height:44px;padding:0 40px 0 14px;border-radius:14px;font-size:15px}.hdr .shoppick input::placeholder{color:#6b7280}
+/* Nút ✕ xóa chữ đang gõ trong ô chọn shop */
+.shoppick input{padding-right:52px}
+.shoppick .sx{position:absolute;right:26px;top:0;bottom:0;margin:auto;height:28px;padding:0 6px;background:none;box-shadow:none;animation:none;color:#6b7280;font-size:13px;line-height:1}
+.hdr .shoppick .sx{right:8px}.shoppick .sx[hidden]{display:none}
 @media (max-width:640px){.hdr .shoppick{width:100%}}
 th{background:#f6f9f7}tr:hover td{background:#f7fbf9}
 .vitem:hover{background:#eef5f1}.vitem.on{background:#dcebe4}
@@ -253,9 +257,16 @@ function setupShopPick(inp, list, { names, current, emptyLabel, pick: onPick }) 
     list.hidden = false;
     if (items.length) mark();
   };
-  const close = () => { list.hidden = true; inp.value = current(); };
-  inp.onfocus = inp.onclick = () => { if (list.hidden) { show(''); inp.select(); } };
-  inp.oninput = () => show(inp.value);
+  // Nút ✕: hiện khi ô đang được gõ và có chữ; bấm để xóa chữ, xem lại toàn bộ danh sách
+  const x = document.createElement('button');
+  x.type = 'button'; x.className = 'sx'; x.textContent = '✕'; x.title = 'Xóa chữ đang gõ'; x.hidden = true;
+  inp.after(x);
+  const syncX = () => { x.hidden = list.hidden || !inp.value; };
+  x.onmousedown = e => e.preventDefault(); // giữ con trỏ trong ô
+  x.onclick = () => { inp.value = ''; inp.focus(); show(''); syncX(); };
+  const close = () => { list.hidden = true; inp.value = current(); syncX(); };
+  inp.onfocus = inp.onclick = () => { if (list.hidden) { show(''); inp.select(); syncX(); } };
+  inp.oninput = () => { show(inp.value); syncX(); };
   inp.onblur = close;
   inp.onkeydown = e => {
     if (e.key === 'Escape') { close(); inp.blur(); return; }
