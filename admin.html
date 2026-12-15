@@ -152,6 +152,11 @@ button,.btn,.tab.on,.tab.on:hover{background:linear-gradient(90deg,#1d6b50,#3d9a
 .rpt td.c{text-align:center;white-space:nowrap}
 .rpt tr.total td{background:#f3f8f5;font-weight:800}
 .rpt .tablewrap{border:0;border-radius:0}
+button.rpt-edit{margin-left:8px;padding:2px 9px;font-size:12px;border-radius:8px;white-space:nowrap}
+#roaddlg{border:1px solid var(--line);border-radius:var(--r);box-shadow:0 18px 48px rgba(0,0,0,.28);padding:18px;width:480px;max-width:calc(100vw - 24px);color:var(--fg)}
+#roaddlg::backdrop{background:rgba(0,0,0,.45)}
+#roaddlg input{width:100%}
+#roaddlg .rrow{display:grid;grid-template-columns:76px 1fr;gap:8px;align-items:center;margin-top:8px}
 .rpt-p{display:inline-block;margin:0 4px 4px 0;padding:1px 8px;border-radius:6px;font-size:12px;font-weight:700;text-decoration:none}
 a.rpt-p:hover{text-decoration:underline}
 .rpt-legend{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;font-size:12px;color:var(--muted)}
@@ -184,7 +189,7 @@ const sb = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const STATUS = {pending:['Chưa treo','s-pending','#dc2626'], submitted:['Chờ duyệt','s-submitted','#2563eb'], approved:['Đã duyệt','s-approved','#0f6b4f'], rejected:['Cần treo lại','s-rejected','#f59e0b']};
-const S = { streets: {}, workers: [], points: [], subs: [], allWorkers: [], allPoints: [], allSubs: [], workerShops: {}, myShop: (() => { try { return localStorage.getItem('pw_my_shop') || ''; } catch (e) { return ''; } })(), venues: [], activeWorker: (() => { try { return localStorage.getItem('pw_active_worker') || ''; } catch (e) { return ''; } })(), radius: 30, tab: 'overview', filter: 'pending', proad: '', flash: null };
+const S = { streets: {}, manualStreets: {},workers: [], points: [], subs: [], allWorkers: [], allPoints: [], allSubs: [], workerShops: {}, myShop: (() => { try { return localStorage.getItem('pw_my_shop') || ''; } catch (e) { return ''; } })(), venues: [], activeWorker: (() => { try { return localStorage.getItem('pw_active_worker') || ''; } catch (e) { return ''; } })(), radius: 30, tab: 'overview', filter: 'pending', proad: '', flash: null };
 let map = null;
 
 /* ---------- Đăng nhập ---------- */
@@ -216,7 +221,7 @@ async function start() {
   }
 }
 // Tổng quan và Duyệt ảnh tự cập nhật mỗi 4 giây khi có thay đổi (nhân viên gửi ảnh, người khác duyệt...). Không làm gì khi bạn đang gõ.
-const dataSig = () => S.allPoints.map(p => p.id + p.status + (p.worker_id || '')).join() + '|' + S.allSubs.map(s => s.id + s.review).join() + '|' + JSON.stringify(S.venues);
+const dataSig = () => S.allPoints.map(p => p.id + p.status + (p.worker_id || '')).join() + '|' + S.allSubs.map(s => s.id + s.review).join() + '|' + JSON.stringify(S.venues) + JSON.stringify(S.manualStreets);
 async function autoRefresh() {
   if (!S.authed || document.hidden || !['overview', 'report', 'review'].includes(S.tab)) return;
   const a = document.activeElement; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
@@ -237,6 +242,7 @@ async function loadAll() {
   const r = st.data.find(x => x.key === 'radius_m'); S.radius = r ? Number(r.value) : 30;
   const v = st.data.find(x => x.key === 'venues'); try { S.venues = v ? JSON.parse(v.value) : []; } catch (e) { S.venues = []; }
   const sts = st.data.find(x => x.key === 'streets'); try { if (sts) Object.assign(S.streets, JSON.parse(sts.value)); } catch (e) {}
+  const sm = st.data.find(x => x.key === 'streets_manual'); try { S.manualStreets = sm ? JSON.parse(sm.value) : {}; } catch (e) { S.manualStreets = {}; }
   const ws = st.data.find(x => x.key === 'worker_shops'); try { S.workerShops = ws ? JSON.parse(ws.value) : {}; } catch (e) { S.workerShops = {}; }
   applyFilter();
 }
@@ -471,7 +477,8 @@ function tabMap() {
 let reportWaiting = 'Đang tra tuyến đường…';
 const countBy = pts => pts.reduce((c, p) => { c[p.status]++; return c; }, { pending: 0, submitted: 0, approved: 0, rejected: 0 });
 const mapsUrl = p => `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`;
-const roadName = p => p.lat == null ? 'Chưa rõ tuyến đường' : !(streetKey(p) in S.streets) ? reportWaiting : roadOf(streetKey(p));
+const UNKNOWN_ROAD = 'Chưa rõ tuyến đường';
+const roadName = p => roadOf(streetKey(p)) || reportWaiting;
 // Mỗi shop một nhóm, trong nhóm gộp theo tuyến đường; điểm xếp theo số phướn
 function reportData() {
   const shops = new Map();
@@ -504,7 +511,7 @@ function reportTable(g) {
     return p.lat == null ? `<span class="${cls}">${label}</span>` : `<a class="${cls}" href="${mapsUrl(p)}" target="_blank" rel="noopener" title="${STATUS[p.status][0]} · mở Google Maps">${label}</a>`;
   };
   return `<div class="tablewrap"><table><thead><tr><th style="width:44px">STT</th><th>Khu vực / Tuyến đường</th><th style="width:80px">Số phướn</th><th style="width:80px">Đã duyệt</th><th style="width:38%">Mã phướn (bấm để xem Maps)</th></tr></thead><tbody>
-    ${[...g.roads].map(([road, pts], i) => `<tr><td class="c">${i + 1}</td><td><b>${esc(road)}</b></td><td class="c">${pts.length}</td><td class="c">${countBy(pts).approved}</td><td>${pts.map(tag).join('')}</td></tr>`).join('')}
+    ${[...g.roads].map(([road, pts], i) => `<tr><td class="c">${i + 1}</td><td><b>${esc(road)}</b>${road === UNKNOWN_ROAD || pts.some(p => S.manualStreets[streetKey(p)]) ? `<button type="button" class="ghost rpt-edit noprint" data-ids="${esc(JSON.stringify(pts.filter(p => road === UNKNOWN_ROAD || S.manualStreets[streetKey(p)]).map(p => p.id)))}">✎ Sửa</button>` : ''}</td><td class="c">${pts.length}</td><td class="c">${countBy(pts).approved}</td><td>${pts.map(tag).join('')}</td></tr>`).join('')}
     <tr class="total"><td colspan="2">Tổng cộng (${g.roads.size} tuyến đường)</td><td class="c">${g.pts.length}</td><td class="c">${countBy(g.pts).approved}</td><td></td></tr></tbody></table></div>`;
 }
 function drawReport(waiting = 'Đang tra tuyến đường…') {
@@ -533,6 +540,7 @@ async function reportImage() {
     onclone: doc => {
       const sheet = doc.querySelector('#rsheet');
       sheet.style.cssText = 'width:900px;max-width:none;margin:0;border:0;border-radius:0;box-shadow:none';
+      sheet.querySelectorAll('.rpt-edit').forEach(b => b.remove());
       sheet.querySelectorAll('th').forEach(th => { th.style.letterSpacing = 'normal'; if (th.textContent.startsWith('Mã phướn')) th.textContent = 'Mã phướn'; }); // trong hình không bấm được
     }
   });
@@ -573,10 +581,53 @@ async function sendReportImage() {
     btn.disabled = false; btn.textContent = 'Copy hình gửi Zalo';
   }
 }
+// Tự điền tuyến đường cho điểm mà bản đồ không có tên đường. Lưu riêng (khóa "streets_manual") để việc tra tự động không ghi đè.
+function editRoads(ids) {
+  const pts = ids.map(id => S.points.find(p => p.id === id)).filter(Boolean);
+  if (!pts.length) return;
+  const names = [...new Set(S.points.map(p => roadOf(streetKey(p))).filter(r => r && r !== UNKNOWN_ROAD))].sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
+  const dlg = document.createElement('dialog');
+  dlg.id = 'roaddlg';
+  dlg.innerHTML = `<form><h2>Sửa tuyến đường</h2>
+    <div class="muted">Gõ tên đường hoặc chọn từ gợi ý. Bấm mã phướn để xem vị trí trên Maps. Để trống thì dùng lại tên tra tự động.</div>
+    <datalist id="roadnames">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+    ${pts.length > 1 ? `<div style="margin-top:12px"><input id="roadall" list="roadnames" placeholder="Điền chung cho cả ${pts.length} phướn"></div>` : ''}
+    ${pts.map((p, i) => `<div class="rrow">${p.lat == null ? `<b>${esc(pl(p.id))}</b>` : `<a href="${mapsUrl(p)}" target="_blank" rel="noopener"><b>${esc(pl(p.id))}</b></a>`}<input data-i="${i}" list="roadnames" value="${esc(S.manualStreets[streetKey(p)] || '')}" placeholder="Tên tuyến đường" aria-label="Tuyến đường của ${esc(pl(p.id))}"></div>`).join('')}
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button type="button" class="ghost" id="roadcancel">Hủy</button><button id="roadsave">Lưu</button></div></form>`;
+  document.body.appendChild(dlg);
+  dlg.onclose = () => dlg.remove();
+  dlg.querySelector('#roadcancel').onclick = () => dlg.close();
+  const inputs = [...dlg.querySelectorAll('[data-i]')], all = dlg.querySelector('#roadall');
+  if (all) all.oninput = () => inputs.forEach(el => el.value = all.value);
+  dlg.querySelector('form').onsubmit = async e => {
+    e.preventDefault();
+    const btn = dlg.querySelector('#roadsave');
+    btn.disabled = true; btn.textContent = 'Đang lưu…';
+    // Đọc bản mới nhất trên máy chủ rồi mới ghi, để không mất phần người khác vừa sửa
+    const cur = await sb.from('settings').select('*').eq('key', 'streets_manual');
+    let err = cur.error, m = {};
+    if (!err) {
+      try { if (cur.data[0]) m = JSON.parse(cur.data[0].value); } catch (x) {}
+      inputs.forEach(el => {
+        const k = streetKey(pts[el.dataset.i]), name = fullStreet(el.value);
+        if (name) m[k] = name; else delete m[k];
+      });
+      err = (await sb.from('settings').upsert({ key: 'streets_manual', value: JSON.stringify(m) })).error;
+    }
+    if (err) { btn.disabled = false; btn.textContent = 'Lưu'; return alert('Chưa lưu được: ' + err.message); }
+    S.manualStreets = m;
+    dlg.close();
+    drawReport(reportWaiting);
+    fillStreets();
+    toast('Đã lưu tuyến đường.');
+  };
+  dlg.showModal();
+}
 function tabReport() {
   $('#content').innerHTML = `<div class="row noprint" style="justify-content:flex-end;max-width:960px;margin:14px auto 0"><button id="rzalo">Copy hình gửi Zalo</button></div>
     <div class="rpt" id="rsheet"></div>`;
   $('#rzalo').onclick = sendReportImage;
+  $('#rsheet').onclick = e => { const b = e.target.closest('.rpt-edit'); if (b) editRoads(JSON.parse(b.dataset.ids)); };
   drawReport();
   fillStreets();
 }
@@ -810,15 +861,16 @@ function tabVenues() {
 // Kết quả được lưu vào bảng settings (khóa "streets") nên mỗi tọa độ chỉ phải tra một lần.
 // Ghi chú dùng khi file Excel để trống (giữ giống ở index.html)
 const DEFAULT_NOTE = 'Phướn treo thẳng, cách mặt đất 1m-1,2m, bên phải đường hướng về shop';
-const streetKey = p => (+p.lat).toFixed(5) + ',' + (+p.lng).toFixed(5);
+const streetKey = p => p.lat == null ? 'id:' + p.id : (+p.lat).toFixed(5) + ',' + (+p.lng).toFixed(5); // điểm không có tọa độ: khóa theo mã điểm
 // Viết đầy đủ tên tuyến đường, không để chữ viết tắt (giữ giống hệt đoạn này ở index.html)
 const ABBR = [['QL', 'Quốc lộ'], ['TL', 'Tỉnh lộ'], ['ĐT', 'Đường tỉnh'], ['HL', 'Hương lộ'], ['ĐH', 'Đường huyện'], ['TP', 'Thành phố'], ['TX', 'Thị xã'], ['TT', 'Thị trấn'], ['KDC', 'Khu dân cư'], ['KĐT', 'Khu đô thị'], ['KCN', 'Khu công nghiệp'], ['CMT8', 'Cách Mạng Tháng Tám']];
 const fullStreet = name => ABBR.reduce((s, [a, full]) => s.replace(new RegExp('(^|[\\s,(\\-])' + a + '(?:\\.\\s*|\\s+|(?=\\d)|(?=$|[,)]))', 'g'), '$1' + full + ' '), String(name || '').normalize('NFC'))
   .replace(/(^|[\s,(\-])Đ(?:\.\s*|\s+(?=\S{2}))/g, '$1Đường ').replace(/(^|[\s,(\-])P\.\s*/g, '$1Phường ').replace(/(^|[\s,(\-])Q\.\s*/g, '$1Quận ')
   .replace(/\s+([,)])/g, '$1').trim();
-const streetHtml = (key, waiting = 'đang tra…') => key in S.streets
-  ? (S.streets[key] ? esc(fullStreet(S.streets[key])) : '<span class="muted">chưa rõ tuyến đường</span>')
-  : `<span class="muted">${waiting}</span>`;
+const streetHtml = (key, waiting = 'đang tra…') => {
+  const road = roadOf(key);
+  return !road ? `<span class="muted">${waiting}</span>` : road === UNKNOWN_ROAD ? '<span class="muted">chưa rõ tuyến đường</span>' : esc(road);
+};
 const paintStreets = waiting => document.querySelectorAll('[data-street]').forEach(el => el.innerHTML = streetHtml(el.dataset.street, waiting));
 async function lookupStreet(p) {
   const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&accept-language=vi&lat=${p.lat}&lon=${p.lng}`);
@@ -827,7 +879,8 @@ async function lookupStreet(p) {
   return a.road || a.pedestrian || a.square || '';
 }
 // Tên tuyến đường dùng để lọc ('' = chưa tra xong)
-const roadOf = key => key in S.streets ? fullStreet(S.streets[key]) || 'Chưa rõ tuyến đường' : '';
+// Tên tự điền (S.manualStreets) được ưu tiên hơn tên tra tự động
+const roadOf = key => S.manualStreets[key] || (key.startsWith('id:') ? UNKNOWN_ROAD : key in S.streets ? fullStreet(S.streets[key]) || UNKNOWN_ROAD : '');
 // Lọc danh sách ở tab Điểm treo phướn theo tuyến đường. Gọi lại mỗi khi tra thêm được tên đường.
 function filterRoads() {
   const sel = $('#pfr'); if (!sel) return;
@@ -856,7 +909,7 @@ async function fillStreets() {
   const save = async () => { unsaved = 0; await sb.from('settings').upsert({ key: 'streets', value: JSON.stringify(S.streets) }); };
   try {
     while (S.tab === 'points' || S.tab === 'report') {
-      const p = S.points.find(x => x.lat != null && !(streetKey(x) in S.streets));
+      const p = S.points.find(x => x.lat != null && !(streetKey(x) in S.streets) && !S.manualStreets[streetKey(x)]);
       if (!p) break;
       S.streets[streetKey(p)] = await lookupStreet(p);
       paintStreets();
