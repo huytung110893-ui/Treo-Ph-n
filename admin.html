@@ -495,14 +495,15 @@ function reportData() {
 // Thông tin đợt treo của một shop (lấy từ tab Shop / Trung Tâm)
 function shopInfo(name) {
   const v = S.venues.find(x => x.name === name) || {};
-  let opening = '';
+  let opening = '', finish = '';
   if (v.opening) {
     const [y, m, d] = v.opening.split('-').map(Number);
     opening = fmtD(new Date(y, m - 1, d));
+    finish = fmtD(new Date(y, m - 1, d - 2)); // D-2: hoàn tất trước ngày khai trương 2 ngày
   }
   const people = shopWorkers(name).map(w => w.name + (w.phone ? ` (${w.phone})` : '')).join(', ');
   // Thứ tự này là thứ tự ô trên tờ báo cáo (3 cột): địa chỉ nằm ngay dưới tên shop
-  return [['Shop / Trung Tâm', name || 'Chưa gắn shop'], ['Số phướn triển khai', v.target], ['Ngày khai trương', opening], ['Địa chỉ', v.address], ['Nhân viên treo', people]];
+  return [['Shop / Trung Tâm', name || 'Chưa gắn shop'], ['Số phướn triển khai', v.target], ['Ngày khai trương', opening], ['Ngày hoàn tất (D-2)', finish], ['Địa chỉ', v.address], ['Nhân viên treo', people]];
 }
 const infoHtml = rows => `<div class="rpt-info">${rows.map(([k, v]) => `<div><span>${k}:</span> <b>${esc(v || '—')}</b></div>`).join('')}</div>`;
 function reportTable(g) {
@@ -526,7 +527,7 @@ function drawReport(waiting = 'Đang tra tuyến đường…') {
     : `<div class="rpt-kpi">${kpi.map(([l, n]) => `<div>${l}<b>${n}</b></div>`).join('')}</div>
        ${groups.map((g, i) => `<h3>${i + 1}. ${esc(g.name || 'Chưa gắn shop')}</h3>${infoHtml(shopInfo(g.name).slice(1).sort((a, b) => (b[0] === 'Địa chỉ') - (a[0] === 'Địa chỉ')))}${reportTable(g)}`).join('') || '<p class="muted">Chưa có điểm nào.</p>'}`;
   sheet.innerHTML = `
-    <div class="rpt-head"><h2>Báo cáo treo phướn</h2>${S.myShop ? '' : `<div class="rpt-sub">Tổng hợp ${groups.length} shop</div>`}<div class="muted">Số liệu tính đến ${new Date().toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })}</div></div>
+    <div class="rpt-head"><h2>Báo cáo kế hoạch treo phướn</h2>${S.myShop ? '' : `<div class="rpt-sub">Tổng hợp ${groups.length} shop</div>`}</div>
     ${body}
     <div class="rpt-legend">Màu mã phướn:${Object.values(STATUS).map(v => `<span class="rpt-p ${v[1]}" style="margin:0">${v[0]}</span>`).join('')}</div>
     <div class="row" style="justify-content:space-between;margin-top:14px"><b>Tiến độ đã duyệt</b><b>${c.approved}/${total} (${total ? Math.round(c.approved / total * 100) : 0}%)</b></div>
