@@ -262,7 +262,7 @@ function applyFilter() {
 }
 
 /* ---------- Khung chính ---------- */
-const TABS = [['overview', 'Tổng quan'], ['venues', 'Shop / Trung Tâm'], ['workers', 'Nhân viên'], ['points', 'Điểm treo phướn'], ['report', 'Báo Cáo'], ['map', 'Bản đồ'],['review','Duyệt ảnh'], ['settings', 'Cài đặt']];
+const TABS = [['overview', 'Tổng quan'], ['venues', 'Shop / Trung Tâm'],['points', 'Điểm treo phướn'], ['report', 'Báo Cáo'], ['map', 'Bản đồ'],['review','Duyệt ảnh'], ['settings', 'Cài đặt']];
 function render() {
   if (map) { map.remove(); map = null; }
   const pendingReview = S.subs.filter(x => x.review === 'pending').length;
@@ -282,7 +282,7 @@ function render() {
   } });
   $('#refresh').onclick = async () => { await loadAll(); render(); };
   $('#out').onclick = async () => { S.authed = false; await sb.auth.signOut(); renderLogin(); };
-  ({ overview: tabOverview, map: tabMap, report: tabReport, review: tabReview, venues: tabVenues, points: tabPoints, workers: tabWorkers, settings: tabSettings })[S.tab]();
+  ({ overview: tabOverview, map: tabMap, report: tabReport, review: tabReview, venues: tabVenues, points: tabPoints, settings: tabSettings })[S.tab]();
 }
 // Ô chọn shop có tìm kiếm: bấm để xem danh sách, gõ để tìm theo tên hoặc địa chỉ (không cần dấu).
 // names: danh sách shop; current: shop đang chọn; emptyLabel: dòng "không chọn shop nào"; pick: gọi khi chọn.
@@ -772,33 +772,39 @@ function askPassword(html) {
   });
 }
 function tabVenues() {
+  const orphan = id => !S.workerShops[id] || !shopNames().includes(S.workerShops[id]); // nhân viên cũ chưa gắn shop
   $('#content').innerHTML = `
     <div class="card"><h2>Thêm ${VENUE_LABEL}</h2>
-      <div class="row" style="margin-bottom:8px"><input id="vn" placeholder="Tên Shop / Trung Tâm" style="width:240px"><input id="va" placeholder="Địa chỉ" style="flex:1;min-width:240px"><label><b>Số phướn triển khai</b> <input id="vt" class="num" type="number" min="1"></label><label><b>Ngày khai trương</b> <input id="vo" type="date"></label></div>
-      <div class="row"><label><b>Tọa độ</b> <input id="vc" placeholder="18.6658, 105.6710" title="Dán nguyên cụm tọa độ copy từ Google Maps" style="width:220px"></label><label style="flex:1;min-width:240px;display:flex;align-items:center;gap:8px"><b style="white-space:nowrap">Link Maps</b> <input id="vl" placeholder="Không bắt buộc" style="flex:1;min-width:140px"></label><button id="vadd">Thêm</button></div><div id="vmsg"></div></div>
+      <div class="row" style="margin-bottom:8px"><input id="vn" placeholder="Tên Shop / Trung Tâm" style="width:240px"><input id="va" placeholder="Địa chỉ" style="flex:1;min-width:240px"><label><b>Ngày khai trương</b> <input id="vo" type="date"></label></div>
+      <div class="row"><label><b>Tọa độ</b> <input id="vc" placeholder="18.6658, 105.6710" title="Dán nguyên cụm tọa độ copy từ Google Maps" style="width:220px"></label><label><b>Số phướn triển khai</b> <input id="vt" class="num" type="number" min="1"></label>
+        <input id="wn" placeholder="Họ tên nhân viên" style="width:200px"><input id="wp" placeholder="Số điện thoại" style="width:160px"><button id="vadd">Thêm shop tạo mã</button></div><div id="vmsg"></div></div>
     <div class="card"><div class="row spread"><h2>Danh sách (${S.venues.length}) <span class="muted" style="font-size:14px;font-weight:400">${S.venues.filter(v => !venueState(v).done).length} đang triển khai · ${S.venues.filter(v => venueState(v).done).length} hoàn tất</span></h2>
       <div class="vbox vsbox"><input id="vsearch" placeholder="Tìm shop theo tên hoặc địa chỉ" autocomplete="off"><button type="button" id="vsx" title="Xóa chữ đang gõ">✕</button></div></div>
       <div class="row" style="margin:8px 0"><label>Lọc <select id="vfs"><option value="">Tất cả</option><option value="run">Đang triển khai</option><option value="done">Đã hoàn tất</option></select></label>
         <label><input type="checkbox" id="vselall"> Chọn tất cả</label><button class="bad" id="vbulk" disabled>Xóa các shop đã chọn (0)</button></div>
+      <p class="muted">Gửi cho mỗi nhân viên link <code data-copy="${esc(location.href.replace(/admin\.html.*$/, ''))}" title="Bấm đúp để sao chép" style="cursor:copy">${esc(location.href.replace(/admin\.html.*$/, ''))}</code> và mã đăng nhập của họ (bấm đúp chuột vào link hoặc mã để sao chép).</p>
       <div class="tablewrap"><table>
-      <tr><th></th><th>Tên</th><th>Ngày khai trương</th><th>Trạng thái</th><th>Số phướn</th><th>Số điểm treo</th><th>Maps</th></tr>
+      <tr><th></th><th>Tên</th><th>Ngày khai trương</th><th>Trạng thái</th><th>Số phướn</th><th>Số điểm treo</th><th>Nhân viên</th><th>SĐT</th><th>Mã đăng nhập</th><th>Maps</th></tr>
       ${S.venues.map((v, i) => { const st = venueState(v); return `<tr data-vq="${esc(norm(v.name + ' ' + (v.address || '')))}" data-vst="${st.done ? 'done' : 'run'}"><td><input type="checkbox" data-vsel="${i}"></td><td><b>${esc(v.name)}</b>${v.address ? `<div class="muted">Địa chỉ: ${esc(v.address)}</div>` : ''}</td>
         <td>${v.opening ? esc(fmtD(new Date(+v.opening.slice(0, 4), +v.opening.slice(5, 7) - 1, +v.opening.slice(8, 10)))) : '—'}</td>
         <td><span class="chip ${st.done ? 's-approved' : 's-submitted'}">${st.label}</span><div class="muted">${st.sub}</div></td>
         <td>${v.target || '—'}</td><td>${S.allPoints.filter(p => p.shop === v.name).length}</td>
+        ${(() => { const w = shopWorkers(v.name)[0]; return w ? `<td><b>${esc(w.name)}</b></td><td>${esc(w.phone || '')}</td><td><code data-copy="${esc(w.code)}" title="Bấm đúp để sao chép" style="cursor:copy">${esc(w.code)}</code></td>` : '<td colspan="3" class="muted">Chưa có nhân viên</td>'; })()}
         <td>${v.lat != null && !inVN(v.lat, v.lng) ? '<div class="flag">Ngoài Việt Nam, hãy xóa và thêm lại</div>' : ''}<a href="${esc(v.link || 'https://www.google.com/maps/search/?api=1&query=' + v.lat + ',' + v.lng)}" target="_blank" rel="noopener">Maps</a></td>
-        </tr>`; }).join('') || '<tr><td colspan="7" class="muted">Chưa có shop hoặc trung tâm nào.</td></tr>'}
-    </table></div></div>`;
+        </tr>`; }).join('') || '<tr><td colspan="10" class="muted">Chưa có shop hoặc trung tâm nào.</td></tr>'}
+    </table></div></div>
+    ${S.workers.some(w => orphan(w.id)) ? `<div class="card"><div class="row spread"><h2>Nhân viên chưa gắn shop</h2><button class="bad" id="delfree">Xóa ${S.workers.filter(w => orphan(w.id)).length} nhân viên này</button></div>
+      <div class="tablewrap"><table><tr><th>Tên</th><th>SĐT</th><th>Mã đăng nhập</th><th></th></tr>${S.workers.filter(w => orphan(w.id)).map(w => `<tr><td>${esc(w.name)}</td><td>${esc(w.phone || '')}</td><td><code>${esc(w.code)}</code></td><td><button class="bad" data-delw="${w.id}">Xóa</button></td></tr>`).join('')}</table></div></div>` : ''}`;
   const save = async (list, okMsg) => {
     const { error } = await sb.from('settings').upsert({ key: 'venues', value: JSON.stringify(list) });
     flash(error ? 'err' : 'ok', error ? error.message : okMsg); await loadAll(); render();
   };
   $('#vadd').onclick = async () => {
-    const name = $('#vn').value.trim(), link = $('#vl').value.trim(), msg = $('#vmsg');
+    const name = $('#vn').value.trim(), link = '', msg = $('#vmsg');
     let lat = NaN, lng = NaN; const cm = $('#vc').value.match(/(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)/); if (cm) { lat = parseFloat(cm[1]); lng = parseFloat(cm[2]); }
     // Phải đủ thông tin mới thêm được; thêm xong không sửa được (sai thì xóa shop rồi thêm lại)
     const need = [[!name, '#vn', 'tên Shop / Trung Tâm'], [!$('#va').value.trim(), '#va', 'địa chỉ'], [!(Math.round(Number($('#vt').value)) >= 1), '#vt', 'số phướn triển khai'],
-      [!$('#vo').value, '#vo', 'ngày khai trương'], [!link && !cm, '#vc', 'tọa độ (hoặc link Google Maps)']].filter(x => x[0]);
+      [!$('#vo').value, '#vo', 'ngày khai trương'], [!cm, '#vc', 'tọa độ'], [!$('#wn').value.trim(), '#wn', 'họ tên nhân viên'], [!$('#wp').value.trim(), '#wp', 'số điện thoại']].filter(x => x[0]);
     if (need.length) { msg.innerHTML = `<div class="msg err">Còn thiếu: ${need.map(x => x[2]).join(', ')}. Điền đủ mới thêm được.</div>`; $(need[0][1]).focus(); return; }
     const target = Math.round(Number($('#vt').value)), opening = $('#vo').value;
     if (S.venues.some(v => v.name.toLowerCase() === name.toLowerCase())) { msg.innerHTML = '<div class="msg err">Tên này đã có.</div>'; return; }
@@ -810,7 +816,19 @@ function tabVenues() {
     }
     if (isNaN(lat) || isNaN(lng)) { msg.innerHTML = '<div class="msg err">Không đọc được tọa độ từ link. Hãy dán tọa độ (ví dụ 18.6658, 105.6710) vào ô Tọa độ.</div>'; return; }
     if (!inVN(lat, lng)) { msg.innerHTML = `<div class="msg err">Tọa độ ${lat}, ${lng} nằm ngoài Việt Nam, có thể bị sai hoặc điền ngược vĩ độ và kinh độ. Vĩ độ khoảng 8 đến 24, kinh độ khoảng 102 đến 110. Kiểm tra lại link hoặc hai số này.</div>`; return; }
-    save([...S.venues, { name, address: $('#va').value.trim() || null, link: link || null, lat, lng, target, opening }], `Đã thêm ${name}. Số phướn triển khai: ${target}. Hoàn tất sau ngày ${fmtD(new Date(+opening.slice(0, 4), +opening.slice(5, 7) - 1, +opening.slice(8, 10) + 5))}.`);
+    msg.innerHTML = '<div class="msg warn">Đang thêm shop và tạo mã...</div>';
+    const wname = $('#wn').value.trim(), wphone = $('#wp').value.trim();
+    let error = (await sb.from('settings').upsert({ key: 'venues', value: JSON.stringify([...S.venues, { name, address: $('#va').value.trim() || null, link: null, lat, lng, target, opening }]) })).error;
+    let code = '';
+    if (!error) {
+      code = newCode();
+      const ins = await sb.from('workers').insert({ name: wname, phone: wphone, code }).select().single();
+      error = ins.error;
+      if (!error && ins.data) error = (await sb.from('settings').upsert({ key: 'worker_shops', value: JSON.stringify({ ...S.workerShops, [ins.data.id]: name }) })).error;
+      if (!error) { await loadAll(); try { await assignFree(name); } catch (e) { error = e; } }
+    }
+    flash(error ? 'err' : 'ok', error ? 'Chưa xong: ' + error.message : `Đã thêm ${name}. Nhân viên ${wname}, mã đăng nhập: ${code}. Số phướn triển khai: ${target}. Hoàn tất sau ngày ${fmtD(new Date(+opening.slice(0, 4), +opening.slice(5, 7) - 1, +opening.slice(8, 10) + 5))}.`);
+    await loadAll(); render();
   };
   // Tìm shop trong danh sách (không phân biệt hoa thường, dấu)
   const vs = $('#vsearch');
@@ -856,6 +874,14 @@ function tabVenues() {
     save(S.venues.filter(v => !names.has(v.name)), `Đã xóa sạch ${vs2.length === 1 ? vs2[0].name : vs2.length + ' shop'}: ${pids.length} điểm treo, ${paths.length} ảnh, ${wids.length} nhân viên.`);
   };
   $('#vbulk').onclick = () => delVenues(picked());
+  const delWorkers = async ids => {
+    ids = ids.filter(orphan); if (!ids.length) return;
+    if (!await askPassword(`Xóa <b>${ids.length} nhân viên</b> chưa gắn shop. Mã đăng nhập của họ sẽ dùng không được nữa. Nhập mật khẩu quản lý để xác nhận.`)) return;
+    const { error } = await sb.from('workers').delete().in('id', ids);
+    flash(error ? 'err' : 'ok', error ? 'Xóa thất bại: ' + error.message : `Đã xóa ${ids.length} nhân viên.`); await loadAll(); render();
+  };
+  document.querySelectorAll('[data-delw]').forEach(b => b.onclick = () => delWorkers([b.dataset.delw]));
+  if ($('#delfree')) $('#delfree').onclick = () => delWorkers(S.workers.filter(w => orphan(w.id)).map(w => w.id));
 }
 
 /* ---------- Tuyến đường đại diện của điểm (tra theo tọa độ trên OpenStreetMap) ---------- */
@@ -1100,7 +1126,7 @@ function blockHtml(r) {
 }
 // Nhập điểm vào đúng shop đang chọn ở ô "Shop/ Trung Tâm"
 const pickedVenue = () => S.myShop;
-// Nhân viên của shop (gắn ở tab Nhân viên): điểm nhập mới tự giao cho họ.
+// Nhân viên của shop (gắn khi thêm shop): điểm nhập mới tự giao cho họ.
 // 1 người: giao hết; nhiều người: chia theo khu (sắp theo vĩ độ rồi cắt thành các khối liên tiếp).
 const shopWorkers = shop => S.allWorkers.filter(w => S.workerShops[w.id] === shop);
 const distribute = (rows, ws) => {
@@ -1109,7 +1135,7 @@ const distribute = (rows, ws) => {
   const sorted = [...rows].sort((a, b) => a.lat - b.lat), per = Math.ceil(sorted.length / ws.length);
   return sorted.map((p, i) => ({ ...p, worker_id: ws[Math.floor(i / per)].id }));
 };
-// Giao các điểm chưa có người nhận của một shop cho nhân viên đã gắn với shop đó (gọi sau khi gắn nhân viên ở tab Nhân viên)
+// Giao các điểm chưa có người nhận của một shop cho nhân viên đã gắn với shop đó (gọi sau khi gắn nhân viên)
 async function assignFree(shop) {
   const ws = shopWorkers(shop);
   const free = S.allPoints.filter(p => p.shop === shop && !p.worker_id);
@@ -1193,11 +1219,11 @@ function tabPoints() {
         <div class="row" style="margin-left:auto">
           <label>Coi là trùng nếu cách nhau ≤ <input id="dup" type="number" min="0" max="500" value="50" style="width:70px"> m</label>
           <label><input type="checkbox" id="allowdup"> Vẫn nhập điểm trùng vị trí</label></div></div>
-      ${S.myShop && !shopWorkers(S.myShop).length ? `<div class="msg warn">${esc(S.myShop)} chưa có nhân viên nên chưa nhập được điểm. Vào tab <b>Nhân viên</b>, thêm nhân viên và chọn shop này cho họ.</div>` : ''}
+      ${S.myShop && !shopWorkers(S.myShop).length ? `<div class="msg warn">${esc(S.myShop)} chưa có nhân viên nên chưa nhập được điểm. Hãy xóa shop rồi thêm lại ở tab <b>Shop / Trung Tâm</b> kèm nhân viên.</div>` : ''}
       <textarea id="csv" placeholder="STT,toa_do,ghi_chu"></textarea>
       <div class="row" style="margin-top:8px"><input type="file" id="file" accept=".xlsx,.xls,.csv,.txt,text/csv">
         <button class="ghost" id="pv">Xem trước trên bản đồ</button>
-        <button id="imp" ${S.myShop && shopWorkers(S.myShop).length ? '' : 'disabled'} title="${S.myShop ? (shopWorkers(S.myShop).length ? '' : 'Shop này chưa có nhân viên: vào tab Nhân viên thêm và gắn nhân viên với shop trước') : 'Chọn Shop/ Trung Tâm ở đầu trang trước'}">Nhập vào hệ thống</button><button class="ghost" id="tplx">Tải file mẫu Excel</button></div><div id="impmsg"></div><div id="pvbox"></div></div>
+        <button id="imp" ${S.myShop && shopWorkers(S.myShop).length ? '' : 'disabled'} title="${S.myShop ? (shopWorkers(S.myShop).length ? '' : 'Shop này chưa có nhân viên: thêm lại shop kèm nhân viên ở tab Shop / Trung Tâm') : 'Chọn Shop/ Trung Tâm ở đầu trang trước'}">Nhập vào hệ thống</button><button class="ghost" id="tplx">Tải file mẫu Excel</button></div><div id="impmsg"></div><div id="pvbox"></div></div>
     <div class="card"><div class="row spread"><h2>Danh sách ${S.points.length} điểm</h2>
       <div class="row"><label>Lọc tuyến đường <select id="pfr" style="max-width:260px"></select></label>
         <span class="muted" id="pcount"></span><button class="ghost" id="exp">Xuất CSV</button></div></div>
@@ -1251,7 +1277,7 @@ function tabPoints() {
   $('#imp').onclick = async () => {
     const box = $('#impmsg');
     if (!pickedVenue()) { box.innerHTML = '<div class="msg err">Hãy tick chọn Shop / Trung Tâm trước khi nhập.</div>'; return; }
-    if (!shopWorkers(pickedVenue()).length) { box.innerHTML = `<div class="msg err">${esc(pickedVenue())} chưa có nhân viên. Vào tab <b>Nhân viên</b>, thêm nhân viên và chọn shop này cho họ, rồi quay lại nhập điểm.</div>`; return; }
+    if (!shopWorkers(pickedVenue()).length) { box.innerHTML = `<div class="msg err">${esc(pickedVenue())} chưa có nhân viên. Hãy xóa shop rồi thêm lại ở tab <b>Shop / Trung Tâm</b> kèm nhân viên.</div>`; return; }
     const note = await expandLinks();
     box.innerHTML = note;
     const r = analyze($('#csv').value);
@@ -1287,7 +1313,8 @@ function exportCSV() {
 
 /* ---------- Nhân viên ---------- */
 const CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => CHARS[b % CHARS.length]).join('');
+const randCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => CHARS[b % CHARS.length]).join('');
+const newCode = () => { const used = new Set((S.allWorkers || []).map(w => String(w.code).toUpperCase())); let c; do { c = randCode(); } while (used.has(c)); return c; }; // không trùng mã nhân viên nào đã có
 const shopNames = () => [...new Set(S.venues.map(v => v.name).filter(Boolean))];
 function tabWorkers() {
   const base = location.href.replace(/admin\.html.*$/, '');
