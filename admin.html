@@ -182,6 +182,7 @@ a.rpt-p:hover{text-decoration:underline}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 <script src="config.js"></script>
 <script>
 const cfg = window.APP_CONFIG || {};
@@ -1223,10 +1224,10 @@ function tabPoints() {
       <textarea id="csv" placeholder="STT,toa_do,ghi_chu"></textarea>
       <div class="row" style="margin-top:8px"><input type="file" id="file" accept=".xlsx,.xls,.csv,.txt,text/csv">
         <button class="ghost" id="pv">Xem trước trên bản đồ</button>
-        <button id="imp" ${S.myShop && shopWorkers(S.myShop).length ? '' : 'disabled'} title="${S.myShop ? (shopWorkers(S.myShop).length ? '' : 'Shop này chưa có nhân viên: thêm lại shop kèm nhân viên ở tab Shop / Trung Tâm') : 'Chọn Shop/ Trung Tâm ở đầu trang trước'}">Nhập vào hệ thống</button><button class="ghost" id="tplx">Tải file mẫu Excel</button></div><div id="impmsg"></div><div id="pvbox"></div></div>
+        <button id="imp" ${S.myShop && shopWorkers(S.myShop).length ? '' : 'disabled'} title="${S.myShop ? (shopWorkers(S.myShop).length ? '' : 'Shop này chưa có nhân viên: thêm lại shop kèm nhân viên ở tab Shop / Trung Tâm') : 'Chọn Shop/ Trung Tâm ở đầu trang trước'}">Nhập vào hệ thống</button><button class="ghost" id="upd" ${S.myShop ? '' : 'disabled'} title="Sửa tọa độ, ghi chú của các điểm CHƯA TREO theo STT trong file">Cập nhật điểm</button><button class="ghost" id="tplx">Tải file mẫu Excel</button></div><div id="impmsg"></div><div id="pvbox"></div></div>
     <div class="card"><div class="row spread"><h2>Danh sách ${S.points.length} điểm</h2>
       <div class="row"><label>Lọc tuyến đường <select id="pfr" style="max-width:260px"></select></label>
-        <span class="muted" id="pcount"></span><button class="ghost" id="exp">Xuất CSV</button></div></div>
+        <span class="muted" id="pcount"></span><button class="ghost" id="exp" ${S.myShop && S.points.length && countBy(S.points).approved === S.points.length ? '' : 'disabled'} title="${!S.myShop ? 'Chọn Shop/ Trung Tâm ở đầu trang để xuất báo cáo' : countBy(S.points).approved < S.points.length ? 'Chỉ xuất được khi shop đã duyệt hết ảnh (còn ' + (S.points.length - countBy(S.points).approved) + ' điểm chưa duyệt)' : 'Xuất báo cáo PDF kèm ảnh'}">Xuất PDF</button></div></div>
       <div class="tablewrap"><table><tr><th>Shop / Trung Tâm</th><th>Phướn</th><th>Nhân sự</th><th>Trạng thái</th><th>Khoảng cách</th><th>Maps / Tuyến đường</th><th style="text-align:center">Ghi chú</th></tr>
       ${S.points.map(p => { const s = latestSub(p.id);
         return `<tr data-pk="${streetKey(p)}"><td style="min-width:200px">${esc(p.shop || '—')}${venueAddr(p.shop) ? `<div class="muted">Địa chỉ: ${esc(venueAddr(p.shop))}</div>` : ''}</td><td><b>${esc(pl(p.id))}</b>${p.name && pl(p.name) !== pl(p.id) ? `<div class="muted">${esc(pl(p.name))}</div>` : ''}</td>
@@ -1298,17 +1299,113 @@ function tabPoints() {
     flash('ok', `Đã nhập ${rows.length} điểm và giao cho ${ws.map(w => w.name).join(', ')}.`);
     await loadAll(); render();
   };
-  $('#exp').onclick = exportCSV;
+  // Cập nhật điểm: khớp theo STT (STT 5 = P5 của shop đang chọn), chỉ sửa điểm CHƯA TREO. Sai một dòng thì không sửa dòng nào.
+  $('#upd').onclick = async () => {
+    const box = $('#impmsg'), shop = pickedVenue();
+    if (!shop) { box.innerHTML = '<div class="msg err">Hãy chọn Shop/ Trung Tâm trước khi cập nhật.</div>'; return; }
+    const note = await expandLinks();
+    const r = importPoints($('#csv').value, shop);
+    if (r.error) { box.innerHTML = note + `<div class="msg err">${esc(r.error)}</div>`; return; }
+    const errs = r.bad.slice(), thr = Math.max(0, Number($('#dup').value) || 0), seenStt = new Set(), changes = [];
+    r.ok.forEach(p => {
+      if (!p._num) { errs.push(`dòng ${p._row}: thiếu STT (hoặc STT không phải số), không biết cập nhật điểm nào`); return; }
+      if (seenStt.has(p._num)) { errs.push(`dòng ${p._row}: STT ${p._num} bị lặp trong file`); return; }
+      seenStt.add(p._num);
+      const old = S.allPoints.find(x => (x.shop || '') === shop && idNum(x.id) === p._num);
+      if (!old) { errs.push(`dòng ${p._row}: shop chưa có điểm P${p._num}. Muốn thêm điểm mới hãy dùng nút "Nhập vào hệ thống"`); return; }
+      if (old.status !== 'pending') { errs.push(`dòng ${p._row}: P${p._num} đang ở trạng thái "${STATUS[old.status][0]}", chỉ cập nhật được điểm "Chưa treo"`); return; }
+      const near = S.allPoints.find(x => x.id !== old.id && hav(x, p) <= thr);
+      if (near && !$('#allowdup').checked) { errs.push(`dòng ${p._row}: tọa độ mới cách ${pl(near.id)}${near.shop ? ' (' + near.shop + ')' : ''} chỉ ${Math.round(hav(near, p))} m (tick "Vẫn nhập điểm trùng vị trí" nếu cố ý)`); return; }
+      const upd = { lat: p.lat, lng: p.lng, maps_link: p.maps_link };
+      if (p.note !== DEFAULT_NOTE) upd.note = p.note; // ô ghi chú để trống thì giữ ghi chú cũ
+      changes.push({ id: old.id, upd, label: pl(old.id) });
+    });
+    if (!changes.length && !errs.length) { box.innerHTML = note + '<div class="msg err">File không có dòng nào để cập nhật.</div>'; return; }
+    if (errs.length) { box.innerHTML = note + `<div class="msg err"><b>CHƯA cập nhật điểm nào.</b> Sửa các lỗi dưới đây rồi chọn lại file:<br>${errs.map(e => esc('• ' + e)).join('<br>')}</div>`; return; }
+    if (!confirm(`Cập nhật tọa độ ${changes.length} điểm chưa treo: ${changes.map(c => c.label).join(', ')}?`)) return;
+    for (const c of changes) {
+      const { error } = await sb.from('points').update(c.upd).eq('id', c.id);
+      if (error) { box.innerHTML = `<div class="msg err">Lỗi khi cập nhật ${esc(c.label)}: ${esc(error.message)}. Các điểm trước đó có thể đã được cập nhật, hãy tải lại trang để kiểm tra.</div>`; return; }
+    }
+    flash('ok', `Đã cập nhật ${changes.length} điểm: ${changes.map(c => c.label).join(', ')}.`);
+    await loadAll(); render();
+  };
+  $('#exp').onclick = exportPDF;
 }
 function download(name, text) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' })); a.download = name; a.click();
 }
-function exportCSV() {
-  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const rows = [['shop', 'ma', 'ten', 'dia_chi', 'nhan_vien', 'trang_thai', 'gio_chup', 'khoang_cach_m', 'gps_sai_so_m', 'trong_ban_kinh', 'duong_dan_anh']];
-  S.points.forEach(p => { const s = latestSub(p.id);
-    rows.push([p.shop, pl(p.id), pl(p.name), p.address, workerName(p.worker_id), STATUS[p.status][0], s ? new Date(s.taken_at).toLocaleString('vi-VN') : '', s && s.distance_m != null ? Math.round(s.distance_m) : '', s && s.accuracy_m != null ? Math.round(s.accuracy_m) : '', s ? (s.in_range ? 'Có' : 'Không') : '', s ? s.photo_path : '']); });
-  download('bao-cao-treo-phuon.csv', '﻿' + rows.map(r => r.map(q).join(',')).join('\n'));
+// Xuất PDF kèm ảnh: mỗi hàng 4 ảnh thu nhỏ. Chỉ xuất được khi đã chọn shop.
+async function exportPDF() {
+  if (!S.myShop) { toast('Hãy chọn Shop/ Trung Tâm ở đầu trang trước khi xuất PDF.'); return; }
+  { const c0 = countBy(S.points), left = S.points.length - c0.approved; if (S.points.length && left) { toast('Chưa xuất được PDF: còn ' + left + ' điểm chưa duyệt (chưa treo ' + c0.pending + ', chờ duyệt ' + c0.submitted + ', cần treo lại ' + c0.rejected + '). Duyệt hết ảnh rồi hãy xuất.'); return; } }
+  if (typeof html2canvas === 'undefined' || !window.jspdf) { toast('Chưa tải được thư viện tạo PDF, hãy kiểm tra mạng rồi tải lại trang.'); return; }
+  const btn = $('#exp'), label = btn.textContent; btn.disabled = true;
+  const prog = t => { btn.textContent = t; };
+  const holder = document.createElement('div');
+  try {
+    const pts = S.points.slice().sort((a, b) => pl(a.id).localeCompare(pl(b.id), undefined, { numeric: true }));
+    if (!pts.length) { toast('Shop này chưa có điểm nào để xuất.'); return; }
+    // Lấy ảnh mới nhất của từng điểm, thu nhỏ còn khoảng 480px để file nhẹ
+    const paths = pts.map(p => { const s = latestSub(p.id); return s && s.photo_path; });
+    const urlMap = {};
+    for (let i = 0; i < paths.length; i += 100) {
+      const chunk = paths.slice(i, i + 100).filter(Boolean); if (!chunk.length) continue;
+      const r = await sb.storage.from('photos').createSignedUrls(chunk, 600);
+      (r.data || []).forEach(u => urlMap[u.path] = u.signedUrl);
+    }
+    const thumb = async url => {
+      const blob = await (await fetch(url)).blob(), bmp = await createImageBitmap(blob);
+      const w = 480, h = Math.round(bmp.height * w / bmp.width) || 400, c = document.createElement('canvas');
+      c.width = w; c.height = h; c.getContext('2d').drawImage(bmp, 0, 0, w, h);
+      return c.toDataURL('image/jpeg', .85);
+    };
+    const imgs = new Array(pts.length).fill(null); let done = 0;
+    const queue = pts.map((_, i) => i);
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      while (queue.length) {
+        const i = queue.shift(), u = urlMap[paths[i]];
+        if (u) { try { imgs[i] = await thumb(u); } catch (e) {} }
+        prog(`Đang tải ảnh ${++done}/${pts.length}…`);
+      }
+    }));
+    // Dựng từng trang A4 (1000x1414) rồi chụp thành ảnh đưa vào PDF
+    const info = shopInfo(S.myShop), c = countBy(S.points);
+    const card = (p, i) => { const s = latestSub(p.id), st = STATUS[p.status];
+      return `<div class="pc"><div class="pi">${imgs[i] ? `<img src="${imgs[i]}">` : `<span>${paths[i] ? 'Không tải được ảnh' : 'Chưa có ảnh'}</span>`}</div>
+        <div class="pn">${esc(pl(p.id))}</div><div class="ps" style="color:${st[2]}">${st[0]}</div>
+        <div class="pt">${s ? esc(new Date(s.taken_at).toLocaleString('vi-VN')) : '&nbsp;'}</div><div class="pt">${s && s.distance_m != null ? Math.round(s.distance_m) + ' m' : '&nbsp;'}</div></div>`; };
+    const head = `<div class="ph"><h1>Báo cáo kế hoạch treo phướn</h1><div class="pr">${info.map(([k, v]) => `<div><span>${esc(k)}:</span> <b>${esc(v || '—')}</b></div>`).join('')}</div>
+      <div class="pk">Tổng ${S.points.length} · Đã duyệt ${c.approved} · Chờ duyệt ${c.submitted} · Chưa treo ${c.pending} · Cần treo lại ${c.rejected}</div></div>`;
+    const COLS = 4, FIRST = 2, REST = 3, sizes = [COLS * FIRST];
+    while (sizes.reduce((a, b) => a + b, 0) < pts.length) sizes.push(COLS * REST);
+    const pages = []; let from = 0;
+    sizes.forEach((n, k) => { pages.push(`<div class="pg">${k === 0 ? head : ''}<div class="pgrid">${pts.slice(from, from + n).map((p, j) => card(p, from + j)).join('')}</div><div class="pf">${esc(S.myShop)} · Trang ${k + 1}/${sizes.length}</div></div>`); from += n; });
+    holder.style.cssText = 'position:absolute;left:-99999px;top:0';
+    holder.innerHTML = `<style>.pg{width:1000px;height:1414px;box-sizing:border-box;padding:30px;background:#fff;color:#111;font:14px Arial,sans-serif;position:relative}
+      .ph h1{margin:0 0 10px;text-align:center;font-size:26px;text-transform:uppercase;color:#0f6b4f;border-bottom:3px double #0f6b4f;padding-bottom:10px}
+      .pr{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 16px;font-size:13px}.pr span{color:#666}.pk{margin:8px 0 12px;font-weight:700;font-size:13px}
+      .pgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:10px}
+      .pc{border:1px solid #d8dedb;border-radius:8px;padding:6px;text-align:center;font-size:12px}
+      .pi{height:290px;background:#eef2f0;border-radius:6px;overflow:hidden;display:flex;align-items:center;justify-content:center;color:#888;font-size:12px}
+      .pi img{width:100%;height:100%;object-fit:cover}.pn{font-weight:800;font-size:15px;margin-top:5px}.ps{font-weight:700}.pt{color:#555;font-size:11px}
+      .pf{position:absolute;bottom:14px;left:0;right:0;text-align:center;color:#888;font-size:11px}</style>${pages.join('')}`;
+    document.body.appendChild(holder);
+    const { jsPDF } = window.jspdf, pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+    const els = holder.querySelectorAll('.pg');
+    for (let k = 0; k < els.length; k++) {
+      prog(`Đang tạo PDF ${k + 1}/${els.length}…`);
+      const cv = await html2canvas(els[k], { backgroundColor: '#fff', scale: 2 });
+      if (k) pdf.addPage();
+      pdf.addImage(cv.toDataURL('image/jpeg', .9), 'JPEG', 0, 0, 210, 297);
+    }
+    pdf.save(`bao-cao-treo-phuon-${norm(S.myShop)}-${new Date().toLocaleDateString('sv-SE')}.pdf`);
+    toast('Đã tải file PDF báo cáo về máy.');
+  } catch (e) {
+    toast('Chưa tạo được PDF: ' + e.message);
+  } finally {
+    holder.remove(); btn.disabled = false; btn.textContent = label;
+  }
 }
 
 /* ---------- Nhân viên ---------- */
