@@ -1382,8 +1382,8 @@ async function exportPDF() {
     const pages = []; let from = 0;
     sizes.forEach((n, k) => { pages.push(`<div class="pg">${k === 0 ? head : ''}<div class="pgrid">${pts.slice(from, from + n).map((p, j) => card(p, from + j)).join('')}</div><div class="pf">${esc(S.myShop)} · Trang ${k + 1}/${sizes.length}</div></div>`); from += n; });
     holder.style.cssText = 'position:absolute;left:-99999px;top:0';
-    holder.innerHTML = `<style>.pg{width:1000px;height:1414px;box-sizing:border-box;padding:30px;background:#fff;color:#111;font:14px Arial,sans-serif;position:relative}
-      .ph h1{margin:0 0 10px;text-align:center;font-size:26px;text-transform:uppercase;color:#0f6b4f;border-bottom:3px double #0f6b4f;padding-bottom:10px}
+    holder.innerHTML = `<style>.pg{width:1000px;height:1414px;box-sizing:border-box;padding:30px;background:#fff;color:#111;font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;position:relative}
+      .ph h1{margin:0 0 10px;text-align:center;font:800 24px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#0f6b4f;border-bottom:3px double #0f6b4f;padding-bottom:10px}
       .pr{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 16px;font-size:13px}.pr span{color:#666}.pk{margin:8px 0 12px;font-weight:700;font-size:13px}
       .pgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:10px}
       .pc{border:1px solid #d8dedb;border-radius:8px;padding:6px;text-align:center;font-size:12px}
