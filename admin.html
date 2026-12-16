@@ -1130,6 +1130,7 @@ const pickedVenue = () => S.myShop;
 // Nhân viên của shop (gắn khi thêm shop): điểm nhập mới tự giao cho họ.
 // 1 người: giao hết; nhiều người: chia theo khu (sắp theo vĩ độ rồi cắt thành các khối liên tiếp).
 const shopWorkers = shop => S.allWorkers.filter(w => S.workerShops[w.id] === shop);
+const shopHasPoints = shop => S.allPoints.some(p => (p.shop || '') === shop);
 const distribute = (rows, ws) => {
   if (!ws.length) return rows;
   if (ws.length === 1) return rows.map(p => ({ ...p, worker_id: ws[0].id }));
@@ -1220,11 +1221,12 @@ function tabPoints() {
         <div class="row" style="margin-left:auto">
           <label>Coi là trùng nếu cách nhau ≤ <input id="dup" type="number" min="0" max="500" value="50" style="width:70px"> m</label>
           <label><input type="checkbox" id="allowdup"> Vẫn nhập điểm trùng vị trí</label></div></div>
+      ${S.myShop && shopHasPoints(S.myShop) ? `<div class="msg warn">${esc(S.myShop)} đã được nhập vào hệ thống (${S.allPoints.filter(p => (p.shop || '') === S.myShop).length} điểm) nên không nhập thêm được nữa. Muốn sửa tọa độ điểm chưa treo, dùng nút <b>Cập nhật điểm</b>.</div>` : ''}
       ${S.myShop && !shopWorkers(S.myShop).length ? `<div class="msg warn">${esc(S.myShop)} chưa có nhân viên nên chưa nhập được điểm. Hãy xóa shop rồi thêm lại ở tab <b>Shop / Trung Tâm</b> kèm nhân viên.</div>` : ''}
       <textarea id="csv" placeholder="STT,toa_do,ghi_chu"></textarea>
       <div class="row" style="margin-top:8px"><input type="file" id="file" accept=".xlsx,.xls,.csv,.txt,text/csv">
         <button class="ghost" id="pv">Xem trước trên bản đồ</button>
-        <button id="imp" ${S.myShop && shopWorkers(S.myShop).length ? '' : 'disabled'} title="${S.myShop ? (shopWorkers(S.myShop).length ? '' : 'Shop này chưa có nhân viên: thêm lại shop kèm nhân viên ở tab Shop / Trung Tâm') : 'Chọn Shop/ Trung Tâm ở đầu trang trước'}">Nhập vào hệ thống</button><button class="ghost" id="upd" ${S.myShop ? '' : 'disabled'} title="Sửa tọa độ, ghi chú của các điểm CHƯA TREO theo STT trong file">Cập nhật điểm</button><button class="ghost" id="tplx">Tải file mẫu Excel</button></div><div id="impmsg"></div><div id="pvbox"></div></div>
+        <button id="imp" ${S.myShop && shopWorkers(S.myShop).length && !shopHasPoints(S.myShop) ? '' : 'disabled'} title="${S.myShop ? (shopHasPoints(S.myShop) ? 'Shop này đã nhập vào hệ thống rồi' : shopWorkers(S.myShop).length ? '' :'Shop này chưa có nhân viên: thêm lại shop kèm nhân viên ở tab Shop / Trung Tâm') : 'Chọn Shop/ Trung Tâm ở đầu trang trước'}">Nhập vào hệ thống</button><button class="ghost" id="upd" ${S.myShop ? '' : 'disabled'} title="Sửa tọa độ, ghi chú của các điểm CHƯA TREO theo STT trong file">Cập nhật điểm</button><button class="ghost" id="tplx">Tải file mẫu Excel</button></div><div id="impmsg"></div><div id="pvbox"></div></div>
     <div class="card"><div class="row spread"><h2>Danh sách ${S.points.length} điểm</h2>
       <div class="row"><label>Lọc tuyến đường <select id="pfr" style="max-width:260px"></select></label>
         <span class="muted" id="pcount"></span><button class="ghost" id="exp" ${S.myShop && S.points.length && countBy(S.points).approved === S.points.length ? '' : 'disabled'} title="${!S.myShop ? 'Chọn Shop/ Trung Tâm ở đầu trang để xuất báo cáo' : countBy(S.points).approved < S.points.length ? 'Chỉ xuất được khi shop đã duyệt hết ảnh (còn ' + (S.points.length - countBy(S.points).approved) + ' điểm chưa duyệt)' : 'Xuất báo cáo PDF kèm ảnh'}">Xuất PDF</button></div></div>
@@ -1278,6 +1280,7 @@ function tabPoints() {
   $('#imp').onclick = async () => {
     const box = $('#impmsg');
     if (!pickedVenue()) { box.innerHTML = '<div class="msg err">Hãy tick chọn Shop / Trung Tâm trước khi nhập.</div>'; return; }
+    if (shopHasPoints(pickedVenue())) { box.innerHTML = `<div class="msg err">${esc(pickedVenue())} đã được nhập vào hệ thống rồi, không nhập thêm được nữa.</div>`; return; }
     if (!shopWorkers(pickedVenue()).length) { box.innerHTML = `<div class="msg err">${esc(pickedVenue())} chưa có nhân viên. Hãy xóa shop rồi thêm lại ở tab <b>Shop / Trung Tâm</b> kèm nhân viên.</div>`; return; }
     const note = await expandLinks();
     box.innerHTML = note;
