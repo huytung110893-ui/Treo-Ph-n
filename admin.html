@@ -779,14 +779,13 @@ function tabVenues() {
       <div class="row" style="margin-bottom:8px"><input id="vn" placeholder="Tên Shop / Trung Tâm" style="width:240px"><input id="va" placeholder="Địa chỉ" style="flex:1;min-width:240px"><label><b>Ngày khai trương</b> <input id="vo" type="date"></label></div>
       <div class="row"><label><b>Tọa độ</b> <input id="vc" placeholder="18.6658, 105.6710" title="Dán nguyên cụm tọa độ copy từ Google Maps" style="width:220px"></label><label><b>Số phướn triển khai</b> <input id="vt" class="num" type="number" min="1"></label>
         <input id="wn" placeholder="Họ tên nhân viên" style="width:200px"><input id="wp" placeholder="Số điện thoại" style="width:160px"><button id="vadd">Thêm shop tạo mã</button></div><div id="vmsg"></div></div>
-    <div class="card"><div class="row spread"><h2>Danh sách (${S.venues.length}) <span class="muted" style="font-size:14px;font-weight:400">${S.venues.filter(v => !venueState(v).done).length} đang triển khai · ${S.venues.filter(v => venueState(v).done).length} hoàn tất</span></h2>
-      <div class="vbox vsbox"><input id="vsearch" placeholder="Tìm shop theo tên hoặc địa chỉ" autocomplete="off"><button type="button" id="vsx" title="Xóa chữ đang gõ">✕</button></div></div>
+    <div class="card"><div class="row spread"><h2>Danh sách (${S.venues.length}) <span class="muted" style="font-size:14px;font-weight:400">${S.venues.filter(v => !venueState(v).done).length} đang triển khai · ${S.venues.filter(v => venueState(v).done).length} hoàn tất</span></h2></div>
       <div class="row" style="margin:8px 0"><label>Lọc <select id="vfs"><option value="">Tất cả</option><option value="run">Đang triển khai</option><option value="done">Đã hoàn tất</option></select></label>
         <label><input type="checkbox" id="vselall"> Chọn tất cả</label><button class="bad" id="vbulk" disabled>Xóa các shop đã chọn (0)</button></div>
       <p class="muted">Gửi cho mỗi nhân viên link <code data-copy="${esc(location.href.replace(/admin\.html.*$/, ''))}" title="Bấm đúp để sao chép" style="cursor:copy">${esc(location.href.replace(/admin\.html.*$/, ''))}</code> và mã đăng nhập của họ (bấm đúp chuột vào link hoặc mã để sao chép).</p>
       <div class="tablewrap"><table>
       <tr><th></th><th>Tên</th><th>Ngày khai trương</th><th>Trạng thái</th><th>Số phướn</th><th>Số điểm treo</th><th>Nhân viên</th><th>SĐT</th><th>Mã đăng nhập</th><th>Maps</th></tr>
-      ${S.venues.map((v, i) => { const st = venueState(v); return `<tr data-vq="${esc(norm(v.name + ' ' + (v.address || '')))}" data-vst="${st.done ? 'done' : 'run'}"><td><input type="checkbox" data-vsel="${i}"></td><td><b>${esc(v.name)}</b>${v.address ? `<div class="muted">Địa chỉ: ${esc(v.address)}</div>` : ''}</td>
+      ${S.venues.map((v, i) => { if (S.myShop && v.name !== S.myShop) return ''; const st = venueState(v); return `<tr data-vq="${esc(norm(v.name + ' ' + (v.address || '')))}" data-vst="${st.done ? 'done' : 'run'}"><td><input type="checkbox" data-vsel="${i}"></td><td><b>${esc(v.name)}</b>${v.address ? `<div class="muted">Địa chỉ: ${esc(v.address)}</div>` : ''}</td>
         <td>${v.opening ? esc(fmtD(new Date(+v.opening.slice(0, 4), +v.opening.slice(5, 7) - 1, +v.opening.slice(8, 10)))) : '—'}</td>
         <td><span class="chip ${st.done ? 's-approved' : 's-submitted'}">${st.label}</span><div class="muted">${st.sub}</div></td>
         <td>${v.target || '—'}</td><td>${S.allPoints.filter(p => p.shop === v.name).length}</td>
@@ -832,7 +831,6 @@ function tabVenues() {
     await loadAll(); render();
   };
   // Tìm shop trong danh sách (không phân biệt hoa thường, dấu)
-  const vs = $('#vsearch');
   const rows = () => [...document.querySelectorAll('[data-vq]')];
   const picked = () => [...document.querySelectorAll('[data-vsel]:checked')].map(c => +c.dataset.vsel);
   const syncSel = () => {
@@ -841,17 +839,15 @@ function tabVenues() {
     $('#vselall').checked = vis.length > 0 && vis.every(tr => tr.querySelector('[data-vsel]').checked);
   };
   const filterV = () => {
-    const q = norm(vs.value), st = $('#vfs').value;
+    const q = norm(S.myShop), st = $('#vfs').value;
     rows().forEach(tr => {
       const show = (!q || tr.dataset.vq.includes(q)) && (!st || tr.dataset.vst === st);
       tr.style.display = show ? '' : 'none';
       if (!show) tr.querySelector('[data-vsel]').checked = false; // shop đang ẩn không bị xóa nhầm
     });
-    $('#vsx').style.display = vs.value ? 'block' : 'none';
     syncSel();
   };
-  vs.oninput = filterV; $('#vfs').onchange = filterV;
-  $('#vsx').onclick = () => { vs.value = ''; filterV(); vs.focus(); };
+  $('#vfs').onchange = filterV;
   document.querySelectorAll('[data-vsel]').forEach(c => c.onchange = syncSel);
   $('#vselall').onchange = e => { rows().filter(tr => tr.style.display !== 'none').forEach(tr => tr.querySelector('[data-vsel]').checked = e.target.checked); syncSel(); };
   // Khai trương xong: xóa sạch shop, điểm treo, ảnh đã gửi và nhân viên của shop (không hoàn tác được). Phải nhập lại mật khẩu quản lý.
