@@ -269,8 +269,8 @@ function render() {
   const pendingReview = S.subs.filter(x => x.review === 'pending').length;
   $('#app').innerHTML = `
     <div class="hdr"><div><h1>Quản lý treo phướn Taskforce</h1></div>
-      <div class="row"><label for="myshop" style="font-size:17px"><b>Shop/ Trung Tâm</b></label>
-        <div class="shoppick"><input id="myshop" value="${esc(S.myShop)}" placeholder="Tìm shop theo tên hoặc địa chỉ" title="${esc(S.myShop)}" autocomplete="off" spellcheck="false"><div class="vlist" id="shoplist" hidden></div></div>
+      <div class="row">
+        <div class="shoppick"><input id="myshop" aria-label="Shop/ Trung Tâm" value="${esc(S.myShop)}" placeholder="Tìm shop theo tên hoặc địa chỉ" title="${esc(S.myShop)}" autocomplete="off" spellcheck="false"><div class="vlist" id="shoplist" hidden></div></div>
         <button class="ghost" id="refresh">Tải lại</button><button class="ghost" id="out">Đăng xuất</button></div></div>
     <div class="tabs">${TABS.map(([k, l]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-tab="${k}">${l}${k === 'review' && pendingReview ? ` (${pendingReview})` : ''}</button>`).join('')}</div>
     ${S.flash ? `<div class="msg ${S.flash.t}">${esc(S.flash.m)}</div>` : ''}
