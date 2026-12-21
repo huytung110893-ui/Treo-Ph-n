@@ -325,7 +325,7 @@ function renderList() {
     <div class="hero"><div class="top" style="align-items:flex-start"><div>${shopInfo.shop ? `<div class="muted" style="font-weight:700">${esc(shopInfo.shop)}</div>` : ''}
       ${shopInfo.address ? `<div class="muted">Địa chỉ: ${esc(shopInfo.address)}</div>` : ''}
       <h1>Xin chào, ${esc(data.worker.name)}</h1></div>
-      <div style="display:flex;flex-direction:column;gap:5px"><button class="ghost" id="logout">Đăng xuất</button><button class="ghost" id="reload">Làm mới</button></div></div>
+      <div style="display:flex;flex-direction:column;gap:5px"><button class="ghost" id="logout">Đăng xuất</button></div></div>
     <div class="qrow">${shopInfo.target ? `<div class="quota"><span>Số phướn phải treo</span><b>${shopInfo.target}</b></div>` : ''}
       <button class="maptab ${onMap ? 'on' : ''}" data-mode="map"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="vertical-align:-3px;margin-right:5px"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>Bản đồ</button></div>
     <div class="bar" style="margin:6px 0 0;height:5px"><i style="width:${(shopInfo.target || all.length) ? Math.min(100, done / (shopInfo.target || all.length) * 100) : 0}%"></i></div></div>
@@ -349,7 +349,6 @@ function renderList() {
         </div>
       </div>`;
     }).join('')}`;
-  $('#reload').onclick = () => login(code);
   $('#logout').onclick = logout;
   document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { mode = b.dataset.mode; renderList(); });
   document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openCapture(b.dataset.open));
