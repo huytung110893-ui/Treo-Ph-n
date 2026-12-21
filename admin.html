@@ -349,11 +349,11 @@ const CROSS_SVG = '<svg class="vcross" viewBox="0 0 30 30" aria-hidden="true"><p
 const ARROW_SVG = '<svg class="varrow" aria-hidden="true"><line stroke="#fff" stroke-width="4.5" stroke-linecap="round"/><line stroke="#1250dc" stroke-width="1.5"/><polygon fill="#1250dc" stroke="#fff" stroke-width="3"stroke-linejoin="round" paint-order="stroke"/></svg>';
 // Đặt ghi chú tròn vào chỗ không dính điểm treo: thử lần lượt các hướng quanh dấu +, từ gần ra xa.
 // Tính theo khoảng cách trên màn hình nên phải tính lại mỗi khi phóng to / thu nhỏ.
-function placeVenueNote(m, marker) {
+function placeVenueNote(m, marker, avoid = S.points) {
   const el = marker.getElement(); if (!el) return;
   const R = 31, GAP = 12, o = m.latLngToContainerPoint(marker.getLatLng()), size = m.getSize();
   // Vùng phải tránh: chấm điểm treo kèm nhãn P... bên phải
-  const boxes = S.points.filter(p => p.lat != null).map(p => { const q = m.latLngToContainerPoint([p.lat, p.lng]); return [q.x - 10, q.y - 10, q.x + 42, q.y + 10]; });
+  const boxes = avoid.filter(p => p.lat != null).map(p => { const q = m.latLngToContainerPoint([p.lat, p.lng]); return [q.x - 10, q.y - 10, q.x + 42, q.y + 10]; });
   let best = null;
   search: for (const d of [62, 85, 110, 140, 175, 215]) {
     for (const turn of [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180]) {
@@ -373,14 +373,14 @@ function placeVenueNote(m, marker) {
   });
   el.querySelector('.varrow polygon').setAttribute('points', `${at(16)} ${ux * 23 - uy * 4},${uy * 23 + ux * 4} ${ux * 23 + uy * 4},${uy * 23 - ux * 4}`);
 }
-function addVenues(target, only) {
+function addVenues(target, only, avoid) {
   const out = [];
   // Lớp riêng nằm trên nhãn P1, P2... (650) và dưới khung thông tin (700), để tên shop không bị che
   if (!map.getPane('venue')) map.createPane('venue').style.zIndex = 660;
   S.venues.filter(v => v.lat != null && (!only || v.name === only)).forEach(v => {
     const m = map, marker = L.marker([v.lat, v.lng], { pane: 'venue', icon: L.divIcon({ className: '', iconSize: [0, 0], popupAnchor: [0, -18],html: `<div class="vmk"><div class="vnote" title="${esc(v.name)}"><span>${esc(v.name)}</span></div>${ARROW_SVG}${CROSS_SVG}</div>` }) })
       .bindPopup(`<b>${esc(v.name)}</b><br>${esc(v.address || '')}<br><a href="${esc(v.link || 'https://www.google.com/maps/search/?api=1&query=' + v.lat + ',' + v.lng)}" target="_blank" rel="noopener">Mở Google Maps</a>`).addTo(target);
-    const place = () => placeVenueNote(m, marker);
+    const place = () => placeVenueNote(m, marker, avoid);
     m.whenReady(place); m.on('zoomend', place);
     marker.on('remove', () => m.off('zoomend', place));
     out.push([v.lat, v.lng]);
@@ -791,7 +791,7 @@ function tabVenues() {
         <td>${v.target || '—'}</td><td>${S.allPoints.filter(p => p.shop === v.name).length}</td>
         ${(() => { const w = shopWorkers(v.name)[0]; return w ? `<td><b>${esc(w.name)}</b></td><td>${esc(w.phone || '')}</td><td><code data-copy="${esc(w.code)}" title="Bấm đúp để sao chép" style="cursor:copy">${esc(w.code)}</code></td>` : '<td colspan="3" class="muted">Chưa có nhân viên</td>'; })()}
         <td>${v.lat != null && !inVN(v.lat, v.lng) ? '<div class="flag">Ngoài Việt Nam, hãy xóa và thêm lại</div>' : ''}<a href="${esc(v.link || 'https://www.google.com/maps/search/?api=1&query=' + v.lat + ',' + v.lng)}" target="_blank" rel="noopener">Maps</a></td>
-        </tr>`; }).join('') || '<tr><td colspan="10" class="muted">Chưa có shop hoặc trung tâm nào.</td></tr>'}
+        </tr>`; }).reverse().join('') || '<tr><td colspan="10" class="muted">Chưa có shop hoặc trung tâm nào.</td></tr>'}
     </table></div></div>
     ${S.workers.some(w => orphan(w.id)) ? `<div class="card"><div class="row spread"><h2>Nhân viên chưa gắn shop</h2><button class="bad" id="delfree">Xóa ${S.workers.filter(w => orphan(w.id)).length} nhân viên này</button></div>
       <div class="tablewrap"><table><tr><th>Tên</th><th>SĐT</th><th>Mã đăng nhập</th><th></th></tr>${S.workers.filter(w => orphan(w.id)).map(w => `<tr><td>${esc(w.name)}</td><td>${esc(w.phone || '')}</td><td><code>${esc(w.code)}</code></td><td><button class="bad" data-delw="${w.id}">Xóa</button></td></tr>`).join('')}</table></div></div>` : ''}`;
@@ -827,6 +827,8 @@ function tabVenues() {
       if (!error && ins.data) error = (await sb.from('settings').upsert({ key: 'worker_shops', value: JSON.stringify({ ...S.workerShops, [ins.data.id]: name }) })).error;
       if (!error) { await loadAll(); try { await assignFree(name); } catch (e) { error = e; } }
     }
+    // Đang chọn shop khác ở đầu trang thì bỏ chọn, để shop vừa tạo hiện ra ở đầu danh sách
+    if (!error && S.myShop) { S.myShop = ''; try { localStorage.removeItem('pw_my_shop'); } catch (e) {} }
     flash(error ? 'err' : 'ok', error ? 'Chưa xong: ' + error.message : `Đã thêm ${name}. Nhân viên ${wname}, mã đăng nhập: ${code}. Số phướn triển khai: ${target}. Hoàn tất sau ngày ${fmtD(new Date(+opening.slice(0, 4), +opening.slice(5, 7) - 1, +opening.slice(8, 10) + 5))}.`);
     await loadAll(); render();
   };
@@ -1251,7 +1253,9 @@ function tabPoints() {
     if (map) { map.remove(); map = null; }
     $('#pvbox').innerHTML = '<div id="map" style="height:440px;margin-top:8px"></div>';
     const all = [...S.points, ...r.fresh, ...r.dupes.map(d => d.p), ...r.noStt];
-    if (!all.length) return;
+    // Shop đang triển khai: shop đang chọn và shop ghi trong file
+    const shops = [...new Set([S.myShop, ...all.map(p => p.shop)])].filter(n => S.venues.some(v => v.name === n && v.lat != null));
+    if (!all.length && !shops.length) return;
     map = baseMap('map');
     S.points.forEach(p => L.circleMarker([p.lat, p.lng], { radius: 6, color: '#fff', weight: 1, fillColor: '#8a9690', fillOpacity: .9 })
       .bindTooltip(pl(p.id), { className: 'lbl' }).bindPopup(`Đã có: <b>${esc(pl(p.id) + pName(p.id, p.name))}</b>${p.shop ? ' · ' + esc(p.shop) : ''}`).addTo(map));
@@ -1263,7 +1267,8 @@ function tabPoints() {
     r.noStt.forEach(p => L.circleMarker([p.lat, p.lng], { radius: 9, color: '#fff', weight: 2, fillColor: '#f59e0b', fillOpacity: .95 })
       .bindTooltip('Thiếu STT (dòng ' + p._row + ')', { permanent: true, direction: 'right', offset: [8, 0], className: 'lbl' })
       .bindPopup(esc(sttText(p))).addTo(map));
-    map.fitBounds(all.map(p => [p.lat, p.lng]), { padding: [30, 30] });
+    const vb = shops.flatMap(n => addVenues(map, n, all));
+    map.fitBounds(all.map(p => [p.lat, p.lng]).concat(vb), { padding: [30, 30] });
   };
   $('#tplx').onclick = () => {
     if (typeof XLSX === 'undefined') { $('#impmsg').innerHTML = '<div class="msg err">Chưa tải được thư viện Excel, hãy thử lại khi có mạng.</div>'; return; }
