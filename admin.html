@@ -271,7 +271,7 @@ function render() {
     <div class="hdr"><div><h1>Quản lý treo phướn Taskforce</h1></div>
       <div class="row">
         <div class="shoppick"><input id="myshop" aria-label="Shop/ Trung Tâm" value="${esc(S.myShop)}" placeholder="Tìm shop theo tên hoặc địa chỉ" title="${esc(S.myShop)}" autocomplete="off" spellcheck="false"><div class="vlist" id="shoplist" hidden></div></div>
-        <button class="ghost" id="refresh">Tải lại</button><button class="ghost" id="out">Đăng xuất</button></div></div>
+        <button class="ghost" id="out">Đăng xuất</button></div></div>
     <div class="tabs">${TABS.map(([k, l]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-tab="${k}">${l}${k === 'review' && pendingReview ? ` (${pendingReview})` : ''}</button>`).join('')}</div>
     ${S.flash ? `<div class="msg ${S.flash.t}">${esc(S.flash.m)}</div>` : ''}
     <div id="content"></div>`;
@@ -281,7 +281,6 @@ function render() {
     S.myShop = v; try { localStorage.setItem('pw_my_shop', v); } catch (x) {}
     applyFilter(); render();
   } });
-  $('#refresh').onclick = async () => { await loadAll(); render(); };
   $('#out').onclick = async () => { S.authed = false; await sb.auth.signOut(); renderLogin(); };
   ({ overview: tabOverview, map: tabMap, report: tabReport, review: tabReview, venues: tabVenues, points: tabPoints, settings: tabSettings })[S.tab]();
 }
