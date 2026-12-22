@@ -274,6 +274,12 @@ function popupHtml(p) {
   if (b) b.onclick = () => openCapture(p.id);
   return el;
 }
+// Nhãn chủ quyền: Quần đảo Hoàng Sa và Trường Sa (hiện trên cả bản đồ vệ tinh và đường phố)
+function addIslandLabels(m) {
+  [[16.5, 112.0, 'Hoàng Sa'], [9.9, 114.0, 'Trường Sa']].forEach(([lat, lng, name]) =>
+    L.marker([lat, lng], { interactive: false, keyboard: false, icon: L.divIcon({ className: '', iconSize: [0, 0],
+      html: `<div style="position:absolute;transform:translate(-50%,-50%);white-space:nowrap;text-align:center;pointer-events:none;font:700 13px/1.35 sans-serif;color:#fff;text-shadow:0 0 2px #000,0 0 3px #000,0 1px 4px #000">Quần đảo ${name}<br>(Việt Nam)</div>` }) }).addTo(m));
+}
 function showMap() {
   const slot = $('#mapslot');
   if (!window.L) { slot.innerHTML = '<div class="alert err">Không tải được bản đồ. Kiểm tra mạng rồi tải lại trang.</div>'; return; }
@@ -283,6 +289,7 @@ function showMap() {
     slot.appendChild(mapBox);
     map = L.map(mapBox);
     map.attributionControl.setPrefix(false); // bỏ lá cờ + chữ "Leaflet", vẫn giữ ghi nguồn bản đồ
+    addIslandLabels(map);
     const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
     const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 18, attribution: '© Esri' });
     L.control.layers({ 'Đường phố': street, 'Vệ tinh': satellite }).addTo(map);
