@@ -426,6 +426,7 @@ const WCOL = ['#2563eb', '#dc2626', '#16a34a', '#9333ea', '#ea580c', '#0891b2', 
 // Mặc định là ảnh vệ tinh (kèm tên đường, địa danh); nút ở góc phải trên cho phép đổi về bản đồ đường phố
 function baseMap(el) {
   const m = L.map(el);
+  m.attributionControl.setPrefix(false); // bỏ lá cờ + chữ "Leaflet", vẫn giữ ghi nguồn bản đồ
   const esri = (name, opt) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${name}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 19, maxNativeZoom: 18, ...opt });
   const satellite = L.layerGroup([
     esri('World_Imagery', { attribution: 'Ảnh vệ tinh © Esri, Maxar, Earthstar Geographics' }),

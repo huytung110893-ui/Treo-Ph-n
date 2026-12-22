@@ -282,6 +282,7 @@ function showMap() {
     mapBox = document.createElement('div'); mapBox.id = 'map';
     slot.appendChild(mapBox);
     map = L.map(mapBox);
+    map.attributionControl.setPrefix(false); // bỏ lá cờ + chữ "Leaflet", vẫn giữ ghi nguồn bản đồ
     const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
     const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 18, attribution: '© Esri' });
     L.control.layers({ 'Đường phố': street, 'Vệ tinh': satellite }).addTo(map);
