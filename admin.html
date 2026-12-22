@@ -781,7 +781,7 @@ function tabVenues() {
         <input id="wn" placeholder="Họ tên nhân viên" style="width:200px"><input id="wp" placeholder="Số điện thoại" style="width:160px"><button id="vadd">Thêm shop tạo mã</button></div><div id="vmsg"></div></div>
     <div class="card"><div class="row spread"><h2>Danh sách (${S.venues.length}) <span class="muted" style="font-size:14px;font-weight:400">${S.venues.filter(v => !venueState(v).done).length} đang triển khai · ${S.venues.filter(v => venueState(v).done).length} hoàn tất</span></h2></div>
       <div class="row" style="margin:8px 0"><label>Lọc <select id="vfs"><option value="">Tất cả</option><option value="run">Đang triển khai</option><option value="done">Đã hoàn tất</option></select></label>
-        <label><input type="checkbox" id="vselall"> Chọn tất cả</label><button class="bad" id="vbulk" disabled>Xóa các shop đã chọn (0)</button></div>
+        <label><input type="checkbox" id="vselall"> Chọn tất cả</label><button class="bad" id="vbulk" style="display:none">Xóa các shop đã chọn (0)</button></div>
       <p class="muted">Gửi cho mỗi nhân viên link <code data-copy="${esc(location.href.replace(/admin\.html.*$/, ''))}" title="Bấm đúp để sao chép" style="cursor:copy">${esc(location.href.replace(/admin\.html.*$/, ''))}</code> và mã đăng nhập của họ (bấm đúp chuột vào link hoặc mã để sao chép).</p>
       <div class="tablewrap"><table>
       <tr><th></th><th>Tên</th><th>Ngày khai trương</th><th>Trạng thái</th><th>Số phướn</th><th>Số điểm treo</th><th>Nhân viên</th><th>SĐT</th><th>Mã đăng nhập</th><th>Maps</th></tr>
@@ -837,7 +837,7 @@ function tabVenues() {
   const picked = () => [...document.querySelectorAll('[data-vsel]:checked')].map(c => +c.dataset.vsel);
   const syncSel = () => {
     const n = picked().length, vis = rows().filter(tr => tr.style.display !== 'none');
-    $('#vbulk').disabled = !n; $('#vbulk').textContent = `Xóa các shop đã chọn (${n})`;
+    $('#vbulk').style.display = n ? '' : 'none'; $('#vbulk').textContent = `Xóa các shop đã chọn (${n})`;
     $('#vselall').checked = vis.length > 0 && vis.every(tr => tr.querySelector('[data-vsel]').checked);
   };
   const filterV = () => {
