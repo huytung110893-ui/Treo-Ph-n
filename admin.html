@@ -761,11 +761,13 @@ function askPassword(html, shopPw) { // shopPw: dùng mật khẩu xóa shop ri�
     const o = document.createElement('div');
     o.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:4000;display:flex;align-items:center;justify-content:center;padding:16px';
     o.innerHTML = `<div class="card" style="max-width:440px;width:100%;margin:0"><h2>Xác nhận xóa</h2><p>${html}</p>
-      <input id="pwx" type="password" placeholder="${shopPw ? 'Mật khẩu xóa shop' : 'Mật khẩu quản lý'}" autocomplete="${shopPw ? 'new-password' : 'current-password'}" style="width:100%"><div id="pwm"></div>
+      <input id="pwx" type="text" placeholder="${shopPw ? 'Mật khẩu xóa shop' : 'Mật khẩu quản lý'}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="width:100%;-webkit-text-security:disc"><div id="pwm"></div>
       <div class="row" style="margin-top:10px"><button class="bad" id="pwok">Xóa</button><button class="ghost" id="pwno">Hủy</button></div></div>`;
     document.body.appendChild(o);
     const inp = o.querySelector('#pwx'), msg = o.querySelector('#pwm'), ok = o.querySelector('#pwok');
     const close = r => { o.remove(); resolve(r); };
+    // Ô kiểu text (che bằng dấu chấm) để Chrome không gợi ý hay lưu mật khẩu; trình duyệt không hỗ trợ che thì dùng ô password
+    if (!CSS.supports('-webkit-text-security', 'disc')) inp.type = 'password';
     inp.focus();
     const go = async () => {
       if (!inp.value) { msg.innerHTML = '<div class="msg err">Nhập mật khẩu.</div>'; return; }
