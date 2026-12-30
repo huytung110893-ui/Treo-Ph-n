@@ -756,12 +756,12 @@ function venueState(v) {
   return today > end ? { done: true, label: 'Hoàn tất', sub: 'Hết ngày ' + fmtD(end) } : { done: false, label: 'Đang triển khai', sub: 'Đến hết ngày ' + fmtD(end) };
 }
 // Hỏi lại mật khẩu quản lý trước khi xóa. Trả về true khi mật khẩu đúng.
-function askPassword(html) {
+function askPassword(html, shopPw) { // shopPw: dùng mật khẩu xóa shop riêng (nang-cap-mat-khau-xoa.sql)
   return new Promise(resolve => {
     const o = document.createElement('div');
     o.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:4000;display:flex;align-items:center;justify-content:center;padding:16px';
     o.innerHTML = `<div class="card" style="max-width:440px;width:100%;margin:0"><h2>Xác nhận xóa</h2><p>${html}</p>
-      <input id="pwx" type="password" placeholder="Mật khẩu quản lý" autocomplete="current-password" style="width:100%"><div id="pwm"></div>
+      <input id="pwx" type="password" placeholder="${shopPw ? 'Mật khẩu xóa shop' : 'Mật khẩu quản lý'}" autocomplete="${shopPw ? 'new-password' : 'current-password'}" style="width:100%"><div id="pwm"></div>
       <div class="row" style="margin-top:10px"><button class="bad" id="pwok">Xóa</button><button class="ghost" id="pwno">Hủy</button></div></div>`;
     document.body.appendChild(o);
     const inp = o.querySelector('#pwx'), msg = o.querySelector('#pwm'), ok = o.querySelector('#pwok');
@@ -770,9 +770,16 @@ function askPassword(html) {
     const go = async () => {
       if (!inp.value) { msg.innerHTML = '<div class="msg err">Nhập mật khẩu.</div>'; return; }
       ok.disabled = true; msg.innerHTML = '';
-      const { data } = await sb.auth.getSession(), email = data.session && data.session.user.email;
-      const { error } = await sb.auth.signInWithPassword({ email, password: inp.value });
-      if (error) { ok.disabled = false; msg.innerHTML = '<div class="msg err">Mật khẩu không đúng.</div>'; inp.select(); return; }
+      let bad = '';
+      if (shopPw) {
+        const { data, error } = await sb.rpc('check_delete_password', { pw: inp.value });
+        if (error) bad = 'Chưa kiểm tra được mật khẩu xóa shop (' + esc(error.message) + '). Nếu chưa cài, hãy chạy file nang-cap-mat-khau-xoa.sql trong Supabase.';
+        else if (data !== true) bad = 'Mật khẩu không đúng.';
+      } else {
+        const { data } = await sb.auth.getSession(), email = data.session && data.session.user.email;
+        if ((await sb.auth.signInWithPassword({ email, password: inp.value })).error) bad = 'Mật khẩu không đúng.';
+      }
+      if (bad) { ok.disabled = false; msg.innerHTML = `<div class="msg err">${bad}</div>`; inp.select(); return; }
       close(true);
     };
     ok.onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') go(); if (e.key === 'Escape') close(false); };
@@ -867,7 +874,7 @@ function tabVenues() {
     const wids = S.allWorkers.filter(w => names.has(S.workerShops[w.id])).map(w => w.id);
     const paths = S.allSubs.filter(s => ps.has(s.point_id) && s.photo_path).map(s => s.photo_path);
     const label = vs2.length === 1 ? `<b>${esc(vs2[0].name)}</b>` : `<b>${vs2.length} shop</b>`;
-    if (!await askPassword(`Xóa sạch ${label}: ${pids.length} điểm treo, ${paths.length} ảnh, ${wids.length} nhân viên. Không hoàn tác được. Nhập mật khẩu quản lý để xác nhận.`)) return;
+    if (!await askPassword(`Xóa sạch ${label}: ${pids.length} điểm treo, ${paths.length} ảnh, ${wids.length} nhân viên. Không hoàn tác được. Nhập mật khẩu xóa shop để xác nhận.`, true)) return;
     flash('warn', 'Đang xóa...');
     let err = null;
     for (let i = 0; i < paths.length && !err; i += 100) err = (await sb.storage.from('photos').remove(paths.slice(i, i + 100))).error;
