@@ -664,7 +664,7 @@ async function mapImage() {
     if (lx && lx + w > W) { lx = 0; ly += 20; }
     const at = [lx, ly, color, label]; lx += w; return at;
   });
-  const S2 = 2, width = W + PAD * 2, height = TOP + H + ly + 44;
+  const S2 = 3, width = W + PAD * 2, height = TOP + H + ly + 44;
   cv.width = width * S2; cv.height = height * S2; c.scale(S2, S2);
   c.fillStyle = '#fff'; c.fillRect(0, 0, width, height);
   c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -706,37 +706,6 @@ async function mapImage() {
     font(700, 13); c.lineWidth = 3; c.strokeStyle = '#000'; c.fillStyle = '#fff';
     d.innerText.split('\n').forEach((t, i) => { c.strokeText(t, r.x + r.w / 2, r.y + 9 + i * 18); c.fillText(t, r.x + r.w / 2, r.y + 9 + i * 18); });
   });
-  // Điểm treo: điểm nào đè lên điểm khác (hoặc lên dấu shop) thì dời ra chỗ trống gần nhất, có gạch nối về đúng vị trí
-  const taken = []; // [x, y, bán kính] của những chỗ đã có hình
-  el.querySelectorAll('.vmk').forEach(mk => {
-    const o = rel(mk.parentElement), n = rel(mk.querySelector('.vnote'));
-    taken.push([o.x, o.y, 15], [n.x + n.w / 2, n.y + n.h / 2, n.w / 2]);
-  });
-  const free = (x, y, r) => taken.every(([tx, ty, tr]) => Math.hypot(x - tx, y - ty) >= r + tr + 1.5);
-  const dots = [...el.querySelectorAll('.pin')].map(pin => {
-    const q = rel(pin), x = q.x + q.w / 2, y = q.y + q.h / 2, r = q.w / 2, inside = x >= 0 && x <= W && y >= 0 && y <= H;
-    let px = x, py = y;
-    if (inside && !free(x, y, r)) search: for (let d = 3; d < 600; d += 3) {
-      const n = Math.max(8, Math.round(d * Math.PI / 4));
-      for (let i = 0; i < n; i++) {
-        const a = i / n * Math.PI * 2 - Math.PI / 2, nx = x + d * Math.cos(a), ny = y + d * Math.sin(a);
-        if (nx >= r && nx <= W - r && ny >= r && ny <= H - r && free(nx, ny, r)) { px = nx; py = ny; break search; }
-      }
-    }
-    if (inside) taken.push([px, py, r]);
-    return { x, y, px, py, r, color: pin.style.background, text: pin.textContent };
-  });
-  const moved = dots.filter(d => d.px !== d.x || d.py !== d.y);
-  moved.forEach(d => {
-    [['#fff', 3], [d.color, 1.5]].forEach(([color, line]) => {
-      c.beginPath(); c.moveTo(d.x, d.y); c.lineTo(d.px, d.py); c.lineWidth = line; c.strokeStyle = color; c.stroke();
-    });
-  });
-  moved.forEach(d => circle(d.x, d.y, 2.5, d.color, '#fff', 1)); // chấm nhỏ: vị trí thật
-  dots.forEach(d => {
-    circle(d.px, d.py, d.r - 1, d.color, '#fff', 2);
-    c.fillStyle = '#fff'; font(800, 10); c.fillText(d.text, d.px, d.py + .5);
-  });
   // Shop / Trung Tâm: mũi tên, dấu + và vòng tròn tên
   el.querySelectorAll('.vmk').forEach(mk => {
     const o = rel(mk.parentElement);
@@ -755,6 +724,46 @@ async function mapImage() {
     c.fillStyle = '#1250dc'; font(800, 10);
     const lines = wrap(note.textContent, 52);
     lines.forEach((t, i) => c.fillText(t, x, y + (i - (lines.length - 1) / 2) * 12, 54));
+  });
+  // Điểm treo: giữ đúng vị trí như trên app. Chỗ dày thì thu nhỏ chấm, chỉ nhích nhẹ (tối đa 1 bề ngang chấm) để không dính nhau
+  const real = [...el.querySelectorAll('.pin')].map(pin => {
+    const q = rel(pin);
+    return { x: q.x + q.w / 2, y: q.y + q.h / 2, color: pin.style.background, text: pin.textContent };
+  });
+  const arrange = r => {
+    const done = [];
+    let worst = 0;
+    real.forEach(p => {
+      // Độ đè lên các chấm đã đặt (0 = không đè)
+      const over = (x, y) => done.reduce((s, d) => s + Math.max(0, r * 2 + 1 - Math.hypot(x - d.px, y - d.py)), 0);
+      let px = p.x, py = p.y, best = over(px, py);
+      for (let d = 1.5; best > 0 && d <= r * 2 + 1; d += 1.5) {
+        for (let i = 0; i < 24 && best > 0; i++) {
+          const a = i / 24 * Math.PI * 2 - Math.PI / 2, nx = p.x + d * Math.cos(a), ny = p.y + d * Math.sin(a), o = over(nx, ny);
+          if (o < best - .01) { best = o; px = nx; py = ny; }
+        }
+      }
+      worst = Math.max(worst, best);
+      done.push({ ...p, px, py, r });
+    });
+    return { dots: done, worst };
+  };
+  let dots = [];
+  for (const r of [10.5, 9.5, 8.5]) { // không nhỏ hơn 8.5 để số phướn còn đọc được
+    const t = arrange(r);
+    dots = t.dots;
+    if (t.worst <= r * .5) break; // chạm mép nhau một chút vẫn đọc được số
+  }
+  const moved = dots.filter(d => Math.hypot(d.px - d.x, d.py - d.y) > d.r); // dời ít hơn thì vị trí thật vẫn nằm trong chấm
+  moved.forEach(d => {
+    [['#fff', 2.5], [d.color, 1.2]].forEach(([color, line]) => {
+      c.beginPath(); c.moveTo(d.x, d.y); c.lineTo(d.px, d.py); c.lineWidth = line; c.strokeStyle = color; c.stroke();
+    });
+  });
+  moved.forEach(d => circle(d.x, d.y, 1.8, d.color, '#fff', .8)); // chấm nhỏ: vị trí thật
+  dots.forEach(d => {
+    circle(d.px, d.py, d.r - .75, d.color, '#fff', 1.5);
+    c.fillStyle = '#fff'; font(800, Math.min(10, d.r * 1.05)); c.fillText(d.text, d.px, d.py + .5);
   });
   // Ghi nguồn bản đồ (bắt buộc giữ)
   const credit = el.querySelector('.leaflet-control-attribution');
