@@ -280,6 +280,40 @@ function addIslandLabels(m) {
     L.marker([lat, lng], { interactive: false, keyboard: false, icon: L.divIcon({ className: '', iconSize: [0, 0],
       html: `<div style="position:absolute;transform:translate(-50%,-50%);white-space:nowrap;text-align:center;pointer-events:none;font:700 13px/1.35 sans-serif;color:#fff;text-shadow:0 0 2px #000,0 0 3px #000,0 1px 4px #000">Quần đảo ${name}<br>(Việt Nam)</div>` }) }).addTo(m));
 }
+// Ảnh vệ tinh có nguồn dự phòng: nguồn đang dùng không tải được (mạng chặn hoặc quá chậm) thì tự đổi sang nguồn kế tiếp
+const esriUrl = (host, name) => `https://${host}.arcgisonline.com/ArcGIS/rest/services/${name}/MapServer/tile/{z}/{y}/{x}`;
+const esriSource = host => ({ url: esriUrl(host, 'World_Imagery'), labels: ['Reference/World_Transportation', 'Reference/World_Boundaries_and_Places'].map(n => esriUrl(host, n)),
+  opt: { maxNativeZoom: 18, attribution: 'Ảnh vệ tinh © Esri, Maxar, Earthstar Geographics' } });
+const SAT_SOURCES = [
+  esriSource('server'),   // mặc định
+  // dự phòng: cũng của Esri nhưng ở tên miền khác (arcgis.com)
+  { url: 'https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', labels: esriSource('server').labels,
+    opt: { maxNativeZoom: 18, attribution: 'Ảnh vệ tinh dự phòng © Esri, Maxar, Earthstar Geographics' } }
+];
+let satIndex = 0; // nhớ nguồn đang dùng được, tải lại trang thì thử lại nguồn mặc định
+function satelliteLayer(withLabels) {
+  const group = L.layerGroup();
+  let timer = null, errors = 0, tried = 0;
+  const stop = () => { clearTimeout(timer); timer = null; };
+  const use = () => {
+    stop(); errors = 0; group.clearLayers();
+    const src = SAT_SOURCES[satIndex], base = L.tileLayer(src.url, { maxZoom: 19, ...src.opt });
+    const current = () => group.hasLayer(base); // bỏ qua tín hiệu từ nguồn đã thay
+    const next = () => {
+      stop();
+      if (!current() || tried >= SAT_SOURCES.length - 1) return; // đã thử hết (thường là mất mạng)
+      tried++; satIndex = (satIndex + 1) % SAT_SOURCES.length; use();
+    };
+    base.on('tileloadstart', () => { if (!timer) timer = setTimeout(next, 8000); }); // 8 giây không được ảnh nào
+    base.on('tileload', () => { if (current()) { stop(); errors = 0; tried = 0; } });
+    base.on('tileerror', () => { if (current() && ++errors >= 4) next(); });
+    group.addLayer(base);
+    if (withLabels) src.labels.forEach(u => group.addLayer(L.tileLayer(u, { maxZoom: 19, maxNativeZoom: 18 })));
+  };
+  group.on('add', () => { tried = 0; use(); });
+  group.on('remove', () => { stop(); group.clearLayers(); });
+  return group;
+}
 function showMap() {
   const slot = $('#mapslot');
   if (!window.L) { slot.innerHTML = '<div class="alert err">Không tải được bản đồ. Kiểm tra mạng rồi tải lại trang.</div>'; return; }
@@ -290,9 +324,9 @@ function showMap() {
     map = L.map(mapBox);
     map.attributionControl.setPrefix(false); // bỏ lá cờ + chữ "Leaflet", vẫn giữ ghi nguồn bản đồ
     addIslandLabels(map);
-    const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
-    const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 18, attribution: '© Esri' });
-    L.control.layers({ 'Đường phố': street, 'Vệ tinh': satellite }).addTo(map);
+    const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
+    const satellite = satelliteLayer(true).addTo(map); // mặc định là ảnh vệ tinh
+    L.control.layers({ 'Vệ tinh': satellite, 'Đường phố': street }).addTo(map);
     pinLayer = L.layerGroup().addTo(map);
     if (pts.length) map.fitBounds(pts.map(p => [p.lat, p.lng]), { padding: [30, 30], maxZoom: 17 });
     else map.setView(pos ? [pos.lat, pos.lng] : [16, 107], pos ? 16 : 5);
