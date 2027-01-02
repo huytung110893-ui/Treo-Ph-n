@@ -56,7 +56,7 @@ tr:last-child td{border-bottom:0}tr:hover td{background:#f7fbf9}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
 .grid .card{margin:0}
 .sub img{width:100%;border-radius:10px;display:block;background:var(--brand-l);min-height:120px;object-fit:cover}
-.pin{box-sizing:border-box;display:flex;align-items:center;justify-content:center;border-radius:50%;border:2px solid #fff;color:#fff;font:800 12px/1 system-ui,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.45)}
+.pin{box-sizing:border-box;display:flex;align-items:center;justify-content:center;border-radius:50%;border:2px solid #fff;color:#fff;font:800 10px/1 system-ui,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.45)}
 .lbl{font-size:11px;font-weight:700;padding:0 4px;background:rgba(255,255,255,.92);border:0;box-shadow:none;color:#17211d}
 .leaflet-tooltip.lbl:before{display:none}
 .flag{color:var(--bad);font-weight:700}.okc{color:var(--brand);font-weight:700}
@@ -353,7 +353,7 @@ function placeVenueNote(m, marker, avoid = S.points) {
   const el = marker.getElement(); if (!el) return;
   const R = 31, GAP = 12, o = m.latLngToContainerPoint(marker.getLatLng()), size = m.getSize();
   // Vùng phải tránh: chấm điểm treo kèm nhãn P... bên phải
-  const boxes = avoid.filter(p => p.lat != null).map(p => { const q = m.latLngToContainerPoint([p.lat, p.lng]); return [q.x - 14, q.y - 14, q.x + 14, q.y + 14]; });
+  const boxes = avoid.filter(p => p.lat != null).map(p => { const q = m.latLngToContainerPoint([p.lat, p.lng]); return [q.x - 12, q.y - 12, q.x + 12, q.y + 12]; });
   let best = null;
   search: for (const d of [62, 85, 110, 140, 175, 215]) {
     for (const turn of [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180]) {
@@ -424,7 +424,7 @@ function tabOverview() {
 /* ---------- Bản đồ các điểm ---------- */
 // Điểm treo trên bản đồ: hình tròn màu, số phướn nằm bên trong (P12 → 12) để bản đồ đỡ rối
 const pinNo = id => { const c = pl(id), m = c.match(/\d+$/); return m ? String(+m[0]) : c.slice(0, 3); };
-const numDot = (p, color, text = pinNo(p.id), size = 26) => L.marker([p.lat, p.lng], { icon: L.divIcon({ className: '', iconSize: [size, size], popupAnchor: [0, -size / 2],
+const numDot = (p, color, text = pinNo(p.id), size = 21) => L.marker([p.lat, p.lng], { icon: L.divIcon({ className: '', iconSize: [size, size], popupAnchor: [0, -size / 2],
   html: `<div class="pin" style="width:${size}px;height:${size}px;background:${color}">${esc(text)}</div>` }) });
 const WCOL = ['#2563eb', '#dc2626', '#16a34a', '#9333ea', '#ea580c', '#0891b2', '#be185d', '#65a30d', '#4f46e5', '#a16207'];
 // Nhãn chủ quyền: Quần đảo Hoàng Sa và Trường Sa (hiện trên cả bản đồ vệ tinh và đường phố)
@@ -1305,7 +1305,7 @@ function tabPoints() {
     const shops = [...new Set([S.myShop, ...all.map(p => p.shop)])].filter(n => S.venues.some(v => v.name === n && v.lat != null));
     if (!all.length && !shops.length) return;
     map = baseMap('map');
-    S.points.forEach(p => numDot(p, '#8a9690', pinNo(p.id), 22).bindPopup(`Đã có: <b>${esc(pl(p.id) + pName(p.id, p.name))}</b>${p.shop ? ' · ' + esc(p.shop) : ''}`).addTo(map));
+    S.points.forEach(p => numDot(p, '#8a9690', pinNo(p.id), 18).bindPopup(`Đã có: <b>${esc(pl(p.id) + pName(p.id, p.name))}</b>${p.shop ? ' · ' + esc(p.shop) : ''}`).addTo(map));
     const mk = (p, col, tag) => numDot(p, col, tag === 'Trùng' ? String(p._stt || '?') : pinNo(p.id))
       .bindPopup(`${tag}: <b>${esc((tag === 'Trùng' ? rowTag(p) : pl(p.id)) + pName(p.id, p.name))}</b><br>${esc(p.address || '')}`).addTo(map);
     r.fresh.forEach(p => mk(p, '#2563eb', 'Mới'));
