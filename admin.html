@@ -153,6 +153,17 @@ button,.btn,.tab.on,.tab.on:hover{background:linear-gradient(90deg,#1d6b50,#3d9a
 .rpt td.c{text-align:center;white-space:nowrap}
 .rpt tr.total td{background:#f3f8f5;font-weight:800}
 .rpt .tablewrap{border:0;border-radius:0}
+.subtabs{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;max-width:960px;margin:14px auto 0}
+.subtabs .seg{grid-column:2;display:flex;gap:2px;padding:3px;background:#fff;border:1px solid var(--line);border-radius:10px}
+.subtabs .tab{padding:4px 12px;font-size:13px;border-radius:8px}
+.subtabs #rzalo{grid-column:3;justify-self:end}
+@media (max-width:640px){.subtabs{grid-template-columns:1fr;justify-items:center}.subtabs .seg,.subtabs #rzalo{grid-column:1;justify-self:center}}
+.mapsheet{padding:18px}
+.mapsheet .rpt-head{margin-bottom:12px}
+.mapsheet .rpt-head{text-align:left}
+.mapsheet .rpt-head h2{text-align:center}
+.mapsheet .rpt-addr{font-size:14px;color:var(--muted)}
+.mapsheet #map{height:68vh;min-height:420px}
 button.rpt-edit{margin-left:8px;padding:2px 9px;font-size:12px;border-radius:8px;white-space:nowrap}
 #roaddlg{border:1px solid var(--line);border-radius:var(--r);box-shadow:0 18px 48px rgba(0,0,0,.28);padding:18px;width:480px;max-width:calc(100vw - 24px);color:var(--fg)}
 #roaddlg::backdrop{background:rgba(0,0,0,.45)}
@@ -166,7 +177,7 @@ a.rpt-p:hover{text-decoration:underline}
 @media print{
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body{background:#fff;min-height:0;font-size:13px}
-  .hdr,.tabs,.msg,.noprint{display:none!important}
+  .hdr,.tabs,.subtabs,.msg,.noprint{display:none!important}
   .wrap{max-width:none;padding:0}
   .rpt{border:0;box-shadow:none;border-radius:0;padding:0;margin:0;max-width:none}
   .rpt .tablewrap{overflow:visible}
@@ -191,7 +202,7 @@ const sb = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const STATUS = {pending:['Chưa treo','s-pending','#dc2626'], submitted:['Chờ duyệt','s-submitted','#2563eb'], approved:['Đã duyệt','s-approved','#0f6b4f'], rejected:['Cần treo lại','s-rejected','#f59e0b']};
-const S = { streets: {}, manualStreets: {},workers: [], points: [], subs: [], allWorkers: [], allPoints: [], allSubs: [], workerShops: {}, myShop: (() => { try { return localStorage.getItem('pw_my_shop') || ''; } catch (e) { return ''; } })(), venues: [], activeWorker: (() => { try { return localStorage.getItem('pw_active_worker') || ''; } catch (e) { return ''; } })(), radius: 30, tab: 'overview', filter: 'pending', proad: '', flash: null };
+const S = { streets: {}, manualStreets: {},workers: [], points: [], subs: [], allWorkers: [], allPoints: [], allSubs: [], workerShops: {}, myShop: (() => { try { return localStorage.getItem('pw_my_shop') || ''; } catch (e) { return ''; } })(), venues: [], activeWorker: (() => { try { return localStorage.getItem('pw_active_worker') || ''; } catch (e) { return ''; } })(), radius: 30, tab: 'overview', rtab: 'plan', filter: 'pending', proad: '', flash: null };
 let map = null;
 
 /* ---------- Đăng nhập ---------- */
@@ -222,10 +233,10 @@ async function start() {
     document.addEventListener('visibilitychange', () => { if (!document.hidden) autoRefresh(); });
   }
 }
-// Tổng quan và Duyệt ảnh tự cập nhật mỗi 4 giây khi có thay đổi (nhân viên gửi ảnh, người khác duyệt...). Không làm gì khi bạn đang gõ.
+// Tổng quan và Duyệt phướn tự cập nhật mỗi 4 giây khi có thay đổi (nhân viên gửi ảnh, người khác duyệt...). Không làm gì khi bạn đang gõ.
 const dataSig = () => S.allPoints.map(p => p.id + p.status + (p.worker_id || '')).join() + '|' + S.allSubs.map(s => s.id + s.review).join() + '|' + JSON.stringify(S.venues) + JSON.stringify(S.manualStreets);
 async function autoRefresh() {
-  if (!S.authed || document.hidden || !['overview', 'report', 'review'].includes(S.tab)) return;
+  if (!S.authed || document.hidden || !['overview', 'report', 'review'].includes(S.tab) || (S.tab === 'report' && S.rtab === 'map')) return;
   const a = document.activeElement; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
   const before = dataSig(); await loadAll();
   if (dataSig() !== before) render();
@@ -264,7 +275,7 @@ function applyFilter() {
 }
 
 /* ---------- Khung chính ---------- */
-const TABS = [['overview', 'Tổng quan'], ['venues', 'Shop / Trung Tâm'],['points', 'Điểm treo phướn'], ['report', 'Báo Cáo'], ['map', 'Bản đồ'],['review','Duyệt ảnh'], ['settings', 'Cài đặt']];
+const TABS = [['overview', 'Tổng quan'], ['venues', 'Shop / Trung Tâm'],['points', 'Điểm treo phướn'], ['report', 'Báo Cáo'], ['review','Duyệt phướn'], ['settings', 'Cài đặt']];
 function render() {
   if (map) { map.remove(); map = null; }
   const pendingReview = S.subs.filter(x => x.review === 'pending').length;
@@ -283,7 +294,7 @@ function render() {
     applyFilter(); render();
   } });
   $('#out').onclick = async () => { S.authed = false; await sb.auth.signOut(); renderLogin(); };
-  ({ overview: tabOverview, map: tabMap, report: tabReport, review: tabReview, venues: tabVenues, points: tabPoints, settings: tabSettings })[S.tab]();
+  ({ overview: tabOverview, report: tabReport, review: tabReview, venues: tabVenues, points: tabPoints, settings: tabSettings })[S.tab]();
 }
 // Ô chọn shop có tìm kiếm: bấm để xem danh sách, gõ để tìm theo tên hoặc địa chỉ (không cần dấu).
 // names: danh sách shop; current: shop đang chọn; emptyLabel: dòng "không chọn shop nào"; pick: gọi khi chọn.
@@ -450,7 +461,7 @@ function satelliteLayer(withLabels) {
   const stop = () => { clearTimeout(timer); timer = null; };
   const use = () => {
     stop(); errors = 0; group.clearLayers();
-    const src = SAT_SOURCES[satIndex], base = L.tileLayer(src.url, { maxZoom: 19, ...src.opt });
+    const src = SAT_SOURCES[satIndex], base = L.tileLayer(src.url, { maxZoom: 19, crossOrigin: 'anonymous', ...src.opt });
     const current = () => group.hasLayer(base); // bỏ qua tín hiệu từ nguồn đã thay
     const next = () => {
       stop();
@@ -461,7 +472,7 @@ function satelliteLayer(withLabels) {
     base.on('tileload', () => { if (current()) { stop(); errors = 0; tried = 0; } });
     base.on('tileerror', () => { if (current() && ++errors >= 4) next(); });
     group.addLayer(base);
-    if (withLabels) src.labels.forEach(u => group.addLayer(L.tileLayer(u, { maxZoom: 19, maxNativeZoom: 18 })));
+    if (withLabels) src.labels.forEach(u => group.addLayer(L.tileLayer(u, { maxZoom: 19, maxNativeZoom: 18, crossOrigin: 'anonymous' })));
   };
   group.on('add', () => { tried = 0; use(); });
   group.on('remove', () => { stop(); group.clearLayers(); });
@@ -473,17 +484,20 @@ function baseMap(el) {
   m.attributionControl.setPrefix(false); // bỏ lá cờ + chữ "Leaflet", vẫn giữ ghi nguồn bản đồ
   addIslandLabels(m);
   const satellite = satelliteLayer(true).addTo(m);
-  const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
+  const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, crossOrigin: 'anonymous', attribution: '© OpenStreetMap' });
   L.control.layers({ 'Vệ tinh': satellite, 'Đường phố': street }).addTo(m);
   return m;
 }
-function tabMap() {
-  $('#content').innerHTML = `<div class="card">
+function reportMap() {
+  $('#rbody').innerHTML = `<div class="card" style="max-width:960px;margin:14px auto">
     <div class="row">
       <label>Trạng thái <select id="ms"><option value="">Tất cả</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></label>
       <span class="muted" id="mcount"></span></div>
-    <div id="map" style="height:72vh;min-height:420px;margin-top:10px"></div>
-    <div class="row muted" id="mleg" style="margin-top:6px"></div></div>`;
+  </div>
+    <div class="rpt mapsheet" id="msheet">
+      <div class="rpt-head"><h2>Bản đồ điểm treo phướn</h2><div class="rpt-sub">${esc(S.myShop || 'Tất cả shop')}</div>${venueAddr(S.myShop) ? `<div class="rpt-addr">Địa chỉ: ${esc(venueAddr(S.myShop))}</div>` : ''}</div>
+      <div id="map"></div>
+      <div class="row muted" id="mleg" style="margin-top:8px"></div></div>`;
   map = baseMap('map');
   const layer = L.layerGroup().addTo(map);
   const vlayer = L.layerGroup().addTo(map);
@@ -588,13 +602,12 @@ async function reportImage() {
   return new Promise((ok, fail) => canvas.toBlob(b => b ? ok(b) : fail(new Error('không tạo được hình')), 'image/png'));
 }
 // Điện thoại: mở bảng chia sẻ để chọn Zalo. Máy tính: chép hình vào bộ nhớ tạm để dán (Ctrl+V). Không được thì tải hình về.
-async function sendReportImage() {
-  if (typeof html2canvas === 'undefined') return toast('Chưa tải được thư viện tạo hình, hãy kiểm tra mạng rồi tải lại trang.');
-  const btn = $('#rzalo'), pending = S.points.some(p => roadName(p) === reportWaiting);
-  const note = pending ? ' Còn tuyến đường chưa tra xong, đợi một chút rồi bấm lại.' : '';
-  const name = `bao-cao-treo-phuon${S.myShop ? '-' + norm(S.myShop) : ''}-${new Date().toLocaleDateString('sv-SE')}.png`;
+async function sendImage(makeImage, slug, what, note = '') {
+  if (makeImage === reportImage && typeof html2canvas === 'undefined') return toast('Chưa tải được thư viện tạo hình, hãy kiểm tra mạng rồi tải lại trang.');
+  const btn = $('#rzalo');
+  const name = `${slug}-treo-phuon${S.myShop ? '-' + norm(S.myShop) : ''}-${new Date().toLocaleDateString('sv-SE')}.png`;
   btn.disabled = true; btn.textContent = 'Đang tạo hình…';
-  const image = reportImage();
+  const image = makeImage();
   image.catch(() => {}); // lỗi được xử lý ở dưới
   try {
     const phone = matchMedia('(pointer: coarse)').matches && !!navigator.canShare;
@@ -602,7 +615,7 @@ async function sendReportImage() {
       try {
         // Đưa lời hứa (Promise) vào ngay lúc bấm để trình duyệt không chặn vì tạo hình mất vài giây
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })]);
-        return toast('Đã sao chép hình báo cáo. Mở Zalo, bấm vào khung chat rồi nhấn Ctrl+V.' + note);
+        return toast(`Đã sao chép hình ${what}. Mở Zalo, bấm vào khung chat rồi nhấn Ctrl+V.` + note);
       } catch (e) {}
     }
     const blob = await image;
@@ -615,12 +628,150 @@ async function sendReportImage() {
     }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    toast('Đã tải hình báo cáo về máy. Gửi file này qua Zalo.' + note);
+    toast(`Đã tải hình ${what} về máy. Gửi file này qua Zalo.` + note);
   } catch (e) {
     toast('Chưa tạo được hình: ' + e.message);
   } finally {
     btn.disabled = false; btn.textContent = 'Copy hình gửi Zalo';
   }
+}
+function sendReportImage() {
+  const pending = S.points.some(p => roadName(p) === reportWaiting);
+  sendImage(reportImage, 'bao-cao', 'báo cáo', pending ? ' Còn tuyến đường chưa tra xong, đợi một chút rồi bấm lại.' : '');
+}
+// Hình bản đồ tự vẽ lại đúng khung đang xem (đã phóng to, kéo tới đâu thì hình ra tới đó).
+// Không dùng html2canvas vì nó làm mất ảnh nền vệ tinh và méo dấu + của shop.
+async function mapImage() {
+  // Đợi ảnh nền tải xong (tối đa 8 giây) để hình không bị khuyết ô
+  for (let i = 0; i < 40 && $('#map .leaflet-tile:not(.leaflet-tile-loaded)'); i++) await new Promise(r => setTimeout(r, 200));
+  const el = $('#map'), box = el.getBoundingClientRect(), W = el.clientWidth, H = el.clientHeight, PAD = 20;
+  const cv = document.createElement('canvas'), c = cv.getContext('2d'), FONT = getComputedStyle(document.body).fontFamily;
+  const font = (weight, size) => c.font = `${weight} ${size}px ${FONT}`;
+  // Địa chỉ shop đang chọn: nằm dưới tên shop, dài quá thì xuống dòng
+  font(400, 13);
+  const addr = venueAddr(S.myShop) ? ('Địa chỉ: ' + venueAddr(S.myShop)).split(/\s+/).reduce((lines, word) => {
+    const last = lines[lines.length - 1], joined = last ? last + ' ' + word : word;
+    if (!last || c.measureText(joined).width <= W) lines[lines.length - 1] = joined; else lines.push(word);
+    return lines;
+  }, ['']) : [];
+  const TOP = 82 + addr.length * 18;
+  // Chú thích màu: tự xuống dòng khi hình hẹp (điện thoại)
+  const legend = [[null, VENUE_LABEL], ...Object.values(STATUS).map(v => [v[2], v[0]])];
+  font(400, 13);
+  let lx = 0, ly = 0;
+  const spots = legend.map(([color, label]) => {
+    const w = 16 + c.measureText(label).width + 14;
+    if (lx && lx + w > W) { lx = 0; ly += 20; }
+    const at = [lx, ly, color, label]; lx += w; return at;
+  });
+  const S2 = 2, width = W + PAD * 2, height = TOP + H + ly + 44;
+  cv.width = width * S2; cv.height = height * S2; c.scale(S2, S2);
+  c.fillStyle = '#fff'; c.fillRect(0, 0, width, height);
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillStyle = STATUS.approved[2];
+  font(800, Math.min(22, W / 19)); c.fillText('BẢN ĐỒ ĐIỂM TREO PHƯỚN', width / 2, 30);
+  c.textAlign = 'left';
+  c.fillStyle = '#17211d'; font(700, 14); c.fillText(S.myShop || 'Tất cả shop', PAD, 54, W);
+  c.fillStyle = '#4d5a54'; font(400, 13); addr.forEach((t, i) => c.fillText(t, PAD, 73 + i * 18, W));
+  c.fillStyle = STATUS.approved[2]; c.fillRect(PAD, TOP - 14, W, 3);
+  c.textAlign = 'center';
+
+  const rel = node => { const r = node.getBoundingClientRect(); return { x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height }; };
+  const cross = new Path2D('M11 2h8v9h9v8h-9v9h-8v-9H2v-8h9z');
+  const drawCross = (x, y, size) => {
+    c.save(); c.translate(x, y); c.scale(size / 30, size / 30);
+    c.fillStyle = '#1250dc'; c.strokeStyle = '#fff'; c.lineWidth = 2.5; c.lineJoin = 'round'; c.fill(cross); c.stroke(cross); c.restore();
+  };
+  const circle = (x, y, r, fill, stroke, line) => {
+    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fillStyle = fill; c.fill();
+    if (stroke) { c.lineWidth = line; c.strokeStyle = stroke; c.stroke(); }
+  };
+  // Chia chữ thành tối đa 3 dòng cho vừa vòng tròn ghi chú tên shop
+  const wrap = (text, max) => text.split(/\s+/).reduce((lines, word) => {
+    const last = lines[lines.length - 1], joined = last ? last + ' ' + word : word;
+    if (!last || c.measureText(joined).width <= max) lines[lines.length - 1] = joined; else lines.push(word);
+    return lines;
+  }, ['']).slice(0, 3);
+
+  c.save(); c.translate(PAD, TOP); c.beginPath(); c.rect(0, 0, W, H); c.clip();
+  c.fillStyle = '#ddd'; c.fillRect(0, 0, W, H);
+  const z = node => +node.closest('.leaflet-layer').style.zIndex || 0; // ảnh nền trước, lớp tên đường sau
+  [...el.querySelectorAll('img.leaflet-tile-loaded')].sort((a, b) => z(a) - z(b)).forEach(img => {
+    const r = rel(img);
+    if (img.naturalWidth) c.drawImage(img, r.x, r.y, r.w, r.h);
+  });
+  // Nhãn Hoàng Sa, Trường Sa
+  el.querySelectorAll('.leaflet-marker-pane .leaflet-marker-icon > div[style*="pointer-events"]').forEach(d => {
+    const r = rel(d);
+    font(700, 13); c.lineWidth = 3; c.strokeStyle = '#000'; c.fillStyle = '#fff';
+    d.innerText.split('\n').forEach((t, i) => { c.strokeText(t, r.x + r.w / 2, r.y + 9 + i * 18); c.fillText(t, r.x + r.w / 2, r.y + 9 + i * 18); });
+  });
+  // Điểm treo: điểm nào đè lên điểm khác (hoặc lên dấu shop) thì dời ra chỗ trống gần nhất, có gạch nối về đúng vị trí
+  const taken = []; // [x, y, bán kính] của những chỗ đã có hình
+  el.querySelectorAll('.vmk').forEach(mk => {
+    const o = rel(mk.parentElement), n = rel(mk.querySelector('.vnote'));
+    taken.push([o.x, o.y, 15], [n.x + n.w / 2, n.y + n.h / 2, n.w / 2]);
+  });
+  const free = (x, y, r) => taken.every(([tx, ty, tr]) => Math.hypot(x - tx, y - ty) >= r + tr + 1.5);
+  const dots = [...el.querySelectorAll('.pin')].map(pin => {
+    const q = rel(pin), x = q.x + q.w / 2, y = q.y + q.h / 2, r = q.w / 2, inside = x >= 0 && x <= W && y >= 0 && y <= H;
+    let px = x, py = y;
+    if (inside && !free(x, y, r)) search: for (let d = 3; d < 600; d += 3) {
+      const n = Math.max(8, Math.round(d * Math.PI / 4));
+      for (let i = 0; i < n; i++) {
+        const a = i / n * Math.PI * 2 - Math.PI / 2, nx = x + d * Math.cos(a), ny = y + d * Math.sin(a);
+        if (nx >= r && nx <= W - r && ny >= r && ny <= H - r && free(nx, ny, r)) { px = nx; py = ny; break search; }
+      }
+    }
+    if (inside) taken.push([px, py, r]);
+    return { x, y, px, py, r, color: pin.style.background, text: pin.textContent };
+  });
+  const moved = dots.filter(d => d.px !== d.x || d.py !== d.y);
+  moved.forEach(d => {
+    [['#fff', 3], [d.color, 1.5]].forEach(([color, line]) => {
+      c.beginPath(); c.moveTo(d.x, d.y); c.lineTo(d.px, d.py); c.lineWidth = line; c.strokeStyle = color; c.stroke();
+    });
+  });
+  moved.forEach(d => circle(d.x, d.y, 2.5, d.color, '#fff', 1)); // chấm nhỏ: vị trí thật
+  dots.forEach(d => {
+    circle(d.px, d.py, d.r - 1, d.color, '#fff', 2);
+    c.fillStyle = '#fff'; font(800, 10); c.fillText(d.text, d.px, d.py + .5);
+  });
+  // Shop / Trung Tâm: mũi tên, dấu + và vòng tròn tên
+  el.querySelectorAll('.vmk').forEach(mk => {
+    const o = rel(mk.parentElement);
+    mk.querySelectorAll('.varrow line').forEach(l => {
+      c.beginPath(); c.lineCap = 'round'; c.lineWidth = +l.getAttribute('stroke-width'); c.strokeStyle = l.getAttribute('stroke');
+      c.moveTo(o.x + +l.getAttribute('x1'), o.y + +l.getAttribute('y1')); c.lineTo(o.x + +l.getAttribute('x2'), o.y + +l.getAttribute('y2')); c.stroke();
+    });
+    const head = mk.querySelector('.varrow polygon'), pts = (head.getAttribute('points') || '').trim().split(/\s+/).map(p => p.split(',').map(Number));
+    if (pts.length === 3) {
+      c.beginPath(); pts.forEach(([x, y], i) => c[i ? 'lineTo' : 'moveTo'](o.x + x, o.y + y)); c.closePath();
+      c.fillStyle = '#1250dc'; c.fill(); c.lineWidth = 1; c.strokeStyle = '#fff'; c.stroke();
+    }
+    drawCross(o.x - 15, o.y - 15, 30);
+    const note = mk.querySelector('.vnote'), r = rel(note), x = r.x + r.w / 2, y = r.y + r.h / 2;
+    circle(x, y, r.w / 2 - 1, 'rgba(255,255,255,.92)', '#1250dc', 2);
+    c.fillStyle = '#1250dc'; font(800, 10);
+    const lines = wrap(note.textContent, 52);
+    lines.forEach((t, i) => c.fillText(t, x, y + (i - (lines.length - 1) / 2) * 12, 54));
+  });
+  // Ghi nguồn bản đồ (bắt buộc giữ)
+  const credit = el.querySelector('.leaflet-control-attribution');
+  if (credit) {
+    font(400, 10); c.textAlign = 'right';
+    const t = credit.textContent, w = Math.min(W, c.measureText(t).width + 10);
+    c.fillStyle = 'rgba(255,255,255,.8)'; c.fillRect(W - w, H - 16, w, 16); c.fillStyle = '#333'; c.fillText(t, W - 5, H - 8, W - 10);
+  }
+  c.restore();
+
+  c.textAlign = 'left';
+  spots.forEach(([x, y, color, label]) => {
+    const px = PAD + x, py = TOP + H + 18 + y;
+    if (color) circle(px + 5, py, 5, color); else drawCross(px - 2, py - 7, 14);
+    c.fillStyle = '#4d5a54'; font(400, 13); c.fillText(label, px + 16, py);
+  });
+  return new Promise((ok, fail) => cv.toBlob(b => b ? ok(b) : fail(new Error('không tạo được hình')), 'image/png'));
 }
 // Tự điền tuyến đường cho điểm mà bản đồ không có tên đường. Lưu riêng (khóa "streets_manual") để việc tra tự động không ghi đè.
 function editRoads(ids) {
@@ -664,16 +815,25 @@ function editRoads(ids) {
   };
   dlg.showModal();
 }
+const RTABS = [['plan', 'Báo cáo kế hoạch'], ['map', 'Bản đồ']];
 function tabReport() {
-  $('#content').innerHTML = `<div class="row noprint" style="justify-content:flex-end;max-width:960px;margin:14px auto 0"><button id="rzalo">Copy hình gửi Zalo</button></div>
-    <div class="rpt" id="rsheet"></div>`;
+  $('#content').innerHTML = `<div class="subtabs noprint">
+      <div class="seg">${RTABS.map(([k, l]) => `<button class="tab ${S.rtab === k ? 'on' : ''}" data-rtab="${k}">${l}</button>`).join('')}</div>
+      <button id="rzalo">Copy hình gửi Zalo</button></div>
+    <div id="rbody"></div>`;
+  document.querySelectorAll('[data-rtab]').forEach(b => b.onclick = () => { S.rtab = b.dataset.rtab; render(); });
+  if (S.rtab === 'map') {
+    $('#rzalo').onclick = () => sendImage(mapImage, 'ban-do', 'bản đồ');
+    return reportMap();
+  }
+  $('#rbody').innerHTML = '<div class="rpt" id="rsheet"></div>';
   $('#rzalo').onclick = sendReportImage;
   $('#rsheet').onclick = e => { const b = e.target.closest('.rpt-edit'); if (b) editRoads(JSON.parse(b.dataset.ids)); };
   drawReport();
   fillStreets();
 }
 
-/* ---------- Duyệt ảnh ---------- */
+/* ---------- Duyệt phướn ---------- */
 async function tabReview() {
   const list = S.subs.filter(s => S.filter === 'all' || s.review === S.filter);
   const shopOf = s => ((S.points.find(x => x.id === s.point_id) || {}).shop) || "Chưa gắn shop";
