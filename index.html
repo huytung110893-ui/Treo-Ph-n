@@ -102,7 +102,7 @@ h1[style]::before{flex:none;line-height:24px}
 .hero button.maptab{margin-left:auto;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.16);color:#fff;font-size:14px;padding:4px 14px;border-radius:10px;white-space:nowrap;box-shadow:none;animation:none}
 .hero button.maptab.on{background:#fff;color:var(--brand-d)}
 #map{height:max(340px,calc(100vh - 250px));border-radius:16px;border:1px solid var(--line);box-shadow:var(--shadow);z-index:0}
-.pin{width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:2px solid #fff;color:#fff;font:800 13px/1 system-ui,sans-serif;box-shadow:0 1px 5px rgba(0,0,0,.45)}
+.pin{box-sizing:border-box;width:20px;height:20px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:2px solid #fff;color:#fff;font:800 9px/1 system-ui,sans-serif;box-shadow:0 1px 5px rgba(0,0,0,.45)}
 .leaflet-popup-content .btn,.leaflet-popup-content button{font-size:13px;padding:8px 10px;margin:8px 4px 0 0}
 .leaflet-popup-content a.btn.ghost{color:var(--brand-d)}
 </style>
@@ -340,7 +340,7 @@ function showMap() {
     pinSig = sig;
     pinLayer.clearLayers();
     pts.forEach(p => L.marker([p.lat, p.lng], {
-      icon: L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -14],
+      icon: L.divIcon({ className: '', iconSize: [20, 20], iconAnchor: [10, 10], popupAnchor: [0, -10],
         html: `<div class="pin" style="background:${PIN_COLOR[p.status] || PIN_COLOR.pending}">${esc(pinNo(p))}</div>` }),
       zIndexOffset: isTodo(p) ? 500 : 0
     }).bindPopup(() => popupHtml(p)).addTo(pinLayer));
